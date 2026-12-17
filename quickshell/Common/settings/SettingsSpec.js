@@ -1725,6 +1725,12 @@ var LOCAL_SPEC = {
     notificationDndAllowCritical: {
         def: true
     },
+    crashDialogEnabled: {
+        def: true
+    },
+    crashMutedPrograms: {
+        def: []
+    },
     notificationDndWhileScreenSharing: {
         def: true
     },
