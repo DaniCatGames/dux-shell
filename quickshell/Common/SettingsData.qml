@@ -1633,7 +1633,12 @@ Singleton {
         compositorLayoutRefreshNeeded(false);
     }
 
+    // Coalesced so writing several keys, like layouts and their variants, regenerates once.
     function updateCompositorInput() {
+        Qt.callLater(_emitCompositorInputRefresh);
+    }
+
+    function _emitCompositorInputRefresh() {
         compositorInputRefreshNeeded();
     }
 

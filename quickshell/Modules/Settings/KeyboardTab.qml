@@ -9,6 +9,12 @@ Item {
     LayoutMirroring.enabled: I18n.isRtl
     LayoutMirroring.childrenInherit: true
 
+    function commit(key, value) {
+        if (SettingsData[key] === value)
+            return;
+        SettingsData.set(key, value);
+    }
+
     ConfigInclude {
         id: inputInclude
         includeKind: "input"
@@ -39,7 +45,7 @@ Item {
                     description: I18n.tr("Comma-separated list of layout names. Leave empty to use the system keyboard settings.")
                     value: SettingsData.keyboardLayouts
                     placeholderText: "us,de"
-                    onValueEdited: value => SettingsData.set("keyboardLayouts", value)
+                    onEditingFinished: value => root.commit("keyboardLayouts", value)
                 }
 
                 SettingsDropdownRow {
@@ -89,7 +95,7 @@ Item {
                     description: I18n.tr("Advanced comma-separated libxkbcommon options.")
                     value: SettingsData.keyboardOptions
                     placeholderText: "compose:ralt,ctrl:nocaps"
-                    onValueEdited: value => SettingsData.set("keyboardOptions", value)
+                    onEditingFinished: value => root.commit("keyboardOptions", value)
                 }
 
                 SettingsTextFieldRow {
@@ -98,7 +104,7 @@ Item {
                     text: I18n.tr("Variant", "noun, xkb keyboard layout variant field label")
                     value: SettingsData.keyboardVariants
                     placeholderText: "colemak"
-                    onValueEdited: value => SettingsData.set("keyboardVariants", value)
+                    onEditingFinished: value => root.commit("keyboardVariants", value)
                 }
 
                 SettingsTextFieldRow {
@@ -107,7 +113,7 @@ Item {
                     text: I18n.tr("Model", "noun, hardware model of keyboard, display or printer")
                     value: SettingsData.keyboardModel
                     placeholderText: "pc104"
-                    onValueEdited: value => SettingsData.set("keyboardModel", value)
+                    onEditingFinished: value => root.commit("keyboardModel", value)
                 }
 
                 SettingsTextFieldRow {
@@ -118,7 +124,7 @@ Item {
                     description: I18n.tr("Absolute or ~/ path to a .xkb keymap file. Overrides layouts/variants above.")
                     value: SettingsData.keyboardKeymapFile
                     placeholderText: "~/.config/keymap.xkb"
-                    onValueEdited: value => SettingsData.set("keyboardKeymapFile", value)
+                    onEditingFinished: value => root.commit("keyboardKeymapFile", value)
                 }
             }
         }
