@@ -1,7 +1,10 @@
 import QtQuick
+import Quickshell
 import qs.Common
 import qs.Services
+import qs.DCommon.Widgets
 import qs.Modules.Settings.Widgets
+import "../../Common/KeyboardLayouts.js" as KeyboardLayouts
 
 Item {
     id: root
@@ -9,10 +12,82 @@ Item {
     LayoutMirroring.enabled: I18n.isRtl
     LayoutMirroring.childrenInherit: true
 
+    property var parentModal: null
+
+    readonly property var layoutList: KeyboardLayouts.parse(SettingsData.keyboardLayouts, SettingsData.keyboardVariants)
+
+    Component.onCompleted: {
+        XkbRegistryService.refCount++;
+        LocaleService.refCount++;
+        KeyboardLayoutService.consumers++;
+    }
+    Component.onDestruction: {
+        XkbRegistryService.refCount--;
+        LocaleService.refCount--;
+        KeyboardLayoutService.consumers--;
+    }
+
+    function pickerItems() {
+        const system = LocaleService.keyboard;
+        const locale = LocaleService.loaded ? LocaleService.locale : LocaleService.sessionLocale;
+        const entries = KeyboardLayouts.pickerEntries(XkbRegistryService.registry, layoutList, KeyboardLayouts.parse(system.layout, system.variant), KeyboardLayouts.territories(locale));
+        const suggested = I18n.tr("Suggested");
+        const all = I18n.tr("All layouts", "keyboard layout picker section");
+        return entries.map(e => ({
+                    "id": KeyboardLayouts.code(e),
+                    "text": e.description,
+                    "description": KeyboardLayouts.code(e),
+                    "icon": "keyboard",
+                    "category": e.suggested ? suggested : all,
+                    "layout": e.layout,
+                    "variant": e.variant
+                }));
+    }
+
+    function showPicker() {
+        pickerLoader.active = true;
+        if (!pickerLoader.item)
+            return;
+        pickerLoader.item.widgets = pickerItems();
+        pickerLoader.item.show();
+    }
+
+    function saveLayouts(list) {
+        const value = KeyboardLayouts.serialize(list);
+        commit("keyboardLayouts", value.layouts);
+        commit("keyboardVariants", value.variants);
+    }
+
     function commit(key, value) {
         if (SettingsData[key] === value)
             return;
         SettingsData.set(key, value);
+    }
+
+    LazyLoader {
+        id: pickerLoader
+
+        active: false
+
+        WidgetPickerWindow {
+            id: picker
+
+            objectName: "keyboardLayoutPicker"
+            parentModal: root.parentModal
+            title: I18n.tr("Add layout", "title for keyboard layout picker window")
+            searchPlaceholder: I18n.tr("Search")
+            onWidgetChosen: widget => {
+                root.saveLayouts(root.layoutList.concat({
+                    "layout": widget.layout,
+                    "variant": widget.variant
+                }));
+                picker.hide();
+            }
+            onVisibleChanged: {
+                if (!visible)
+                    widgets = [];
+            }
+        }
     }
 
     ConfigInclude {
@@ -38,14 +113,51 @@ Item {
                 settingKey: "keyboardLayoutsSettings"
                 iconName: "keyboard"
 
-                SettingsTextFieldRow {
-                    resetKeys: ["keyboardLayouts"]
-                    leftIconName: "keyboard"
-                    text: I18n.tr("Layouts", "noun plural, keyboard layouts card title and field label")
-                    description: I18n.tr("Comma-separated list of layout names. Leave empty to use the system keyboard settings.")
-                    value: SettingsData.keyboardLayouts
-                    placeholderText: "us,de"
-                    onEditingFinished: value => root.commit("keyboardLayouts", value)
+                headerActions: DButton {
+                    text: I18n.tr("Add")
+                    iconName: "add"
+                    buttonHeight: Theme.buttonHeightXS
+                    enabled: XkbRegistryService.registry !== null
+                    onClicked: root.showPicker()
+                }
+
+                // niri falls back to localed, the others to their own config, so name what is active instead.
+                SettingsEmptyRow {
+                    visible: root.layoutList.length === 0
+                    text: KeyboardLayoutService.layoutKnown ? I18n.tr("No layouts set, using %1", "keyboard layouts empty state, %1 is the active layout name").arg(KeyboardLayoutService.currentLayout) : I18n.tr("No layouts set", "keyboard layouts empty state")
+                }
+
+                SettingsReorderList {
+                    id: layoutReorder
+
+                    visible: root.layoutList.length > 0
+                    model: root.layoutList
+                    onReordered: indices => root.saveLayouts(indices.map(i => root.layoutList[i]))
+
+                    delegate: SettingsReorderRow {
+                        id: layoutRow
+
+                        required property var modelData
+                        readonly property string description: KeyboardLayouts.describe(XkbRegistryService.registry, modelData)
+
+                        reorderList: layoutReorder
+                        reorderEnabled: root.layoutList.length > 1
+                        title: description || KeyboardLayouts.code(modelData)
+                        subtitle: {
+                            const code = description ? KeyboardLayouts.code(modelData) : "";
+                            if (index !== 0 || root.layoutList.length < 2)
+                                return code;
+                            return code ? I18n.tr("Default") + ", " + code : I18n.tr("Default");
+                        }
+
+                        DActionButton {
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: "close"
+                            iconColor: Theme.error
+                            tooltipText: I18n.tr("Remove")
+                            onClicked: root.saveLayouts(KeyboardLayouts.remove(root.layoutList, layoutRow.index))
+                        }
+                    }
                 }
 
                 SettingsDropdownRow {
@@ -86,45 +198,6 @@ Item {
                             opt = opt ? opt + "," + newGrp : newGrp;
                         SettingsData.set("keyboardOptions", opt);
                     }
-                }
-
-                SettingsTextFieldRow {
-                    resetKeys: ["keyboardOptions"]
-                    leftIconName: "tune"
-                    text: I18n.tr("XKB options")
-                    description: I18n.tr("Advanced comma-separated libxkbcommon options.")
-                    value: SettingsData.keyboardOptions
-                    placeholderText: "compose:ralt,ctrl:nocaps"
-                    onEditingFinished: value => root.commit("keyboardOptions", value)
-                }
-
-                SettingsTextFieldRow {
-                    resetKeys: ["keyboardVariants"]
-                    leftIconName: "keyboard"
-                    text: I18n.tr("Variant", "noun, xkb keyboard layout variant field label")
-                    value: SettingsData.keyboardVariants
-                    placeholderText: "colemak"
-                    onEditingFinished: value => root.commit("keyboardVariants", value)
-                }
-
-                SettingsTextFieldRow {
-                    resetKeys: ["keyboardModel"]
-                    leftIconName: "keyboard"
-                    text: I18n.tr("Model", "noun, hardware model of keyboard, display or printer")
-                    value: SettingsData.keyboardModel
-                    placeholderText: "pc104"
-                    onEditingFinished: value => root.commit("keyboardModel", value)
-                }
-
-                SettingsTextFieldRow {
-                    visible: CompositorService.isNiri || CompositorService.isHyprland
-                    resetKeys: ["keyboardKeymapFile"]
-                    leftIconName: "description"
-                    text: I18n.tr("Keymap file")
-                    description: I18n.tr("Absolute or ~/ path to a .xkb keymap file. Overrides layouts/variants above.")
-                    value: SettingsData.keyboardKeymapFile
-                    placeholderText: "~/.config/keymap.xkb"
-                    onEditingFinished: value => root.commit("keyboardKeymapFile", value)
                 }
             }
         }
@@ -181,6 +254,66 @@ Item {
                     step: 1
                     unit: "/s"
                     onSliderValueChanged: newValue => SettingsData.set("keyboardRepeatRate", newValue)
+                }
+            }
+        }
+
+        SettingsAdvancedSection {
+            SettingsDeferred {
+                SettingsCard {
+                    width: parent.width
+                    tags: ["keyboard", "layout", "variant", "model", "xkb", "advanced", "keymap"]
+                    title: I18n.tr("Advanced")
+                    settingKey: "keyboardAdvanced"
+                    iconName: "tune"
+
+                    SettingsTextFieldRow {
+                        resetKeys: ["keyboardLayouts"]
+                        leftIconName: "keyboard"
+                        text: I18n.tr("Layouts", "noun plural, keyboard layouts card title and field label")
+                        value: SettingsData.keyboardLayouts
+                        placeholderText: "us,de"
+                        onEditingFinished: value => root.commit("keyboardLayouts", value)
+                    }
+
+                    SettingsTextFieldRow {
+                        resetKeys: ["keyboardVariants"]
+                        leftIconName: "keyboard"
+                        text: I18n.tr("Variant", "noun, xkb keyboard layout variant field label")
+                        value: SettingsData.keyboardVariants
+                        placeholderText: "colemak"
+                        onEditingFinished: value => root.commit("keyboardVariants", value)
+                    }
+
+                    SettingsTextFieldRow {
+                        resetKeys: ["keyboardOptions"]
+                        leftIconName: "tune"
+                        text: I18n.tr("XKB options")
+                        description: I18n.tr("Advanced comma-separated libxkbcommon options.")
+                        value: SettingsData.keyboardOptions
+                        placeholderText: "compose:ralt,ctrl:nocaps"
+                        onEditingFinished: value => root.commit("keyboardOptions", value)
+                    }
+
+                    SettingsTextFieldRow {
+                        resetKeys: ["keyboardModel"]
+                        leftIconName: "keyboard"
+                        text: I18n.tr("Model", "noun, hardware model of keyboard, display or printer")
+                        value: SettingsData.keyboardModel
+                        placeholderText: "pc104"
+                        onEditingFinished: value => root.commit("keyboardModel", value)
+                    }
+
+                    SettingsTextFieldRow {
+                        visible: CompositorService.isNiri || CompositorService.isHyprland
+                        resetKeys: ["keyboardKeymapFile"]
+                        leftIconName: "description"
+                        text: I18n.tr("Keymap file")
+                        description: I18n.tr("Absolute or ~/ path to a .xkb keymap file. Overrides layouts/variants above.")
+                        value: SettingsData.keyboardKeymapFile
+                        placeholderText: "~/.config/keymap.xkb"
+                        onEditingFinished: value => root.commit("keyboardKeymapFile", value)
+                    }
                 }
             }
         }

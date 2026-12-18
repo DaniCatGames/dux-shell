@@ -77,11 +77,7 @@ func TestLoadDirMergesExtras(t *testing.T) {
 	require.False(t, de.Extra)
 	require.Len(t, de.Variants, 3)
 
-	nodead := de.Variants[0]
-	require.Equal(t, []string{"ger"}, nodead.Languages)
-	require.Equal(t, []string{"DE"}, nodead.Countries)
-	require.Equal(t, "de", nodead.ShortDescription)
-	require.Equal(t, []string{"hun"}, de.Variants[1].Languages)
+	require.False(t, de.Variants[0].Extra)
 	require.True(t, de.Variants[2].Extra)
 
 	require.True(t, reg.Layouts[1].Extra)

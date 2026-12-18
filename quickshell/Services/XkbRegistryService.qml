@@ -11,7 +11,7 @@ Singleton {
 
     readonly property bool available: DMSService.isConnected && DMSService.capabilities.includes("xkb")
 
-    // About 135 KB of JSON, so it is held only while a page has a ref.
+    // About 80 KB of JSON, so it is held only while a page has a ref.
     property int refCount: 0
     property var registry: null
     property bool loading: false

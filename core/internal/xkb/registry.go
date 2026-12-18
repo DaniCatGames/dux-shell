@@ -9,12 +9,9 @@ import (
 )
 
 type Variant struct {
-	Name             string   `json:"name"`
-	Description      string   `json:"description"`
-	ShortDescription string   `json:"shortDescription,omitempty"`
-	Languages        []string `json:"languages"`
-	Countries        []string `json:"countries"`
-	Extra            bool     `json:"extra,omitempty"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Extra       bool   `json:"extra,omitempty"`
 }
 
 type Layout struct {
@@ -47,12 +44,9 @@ type Registry struct {
 }
 
 type xmlItem struct {
-	Name             string   `xml:"configItem>name"`
-	Description      string   `xml:"configItem>description"`
-	ShortDescription string   `xml:"configItem>shortDescription"`
-	Vendor           string   `xml:"configItem>vendor"`
-	Countries        []string `xml:"configItem>countryList>iso3166Id"`
-	Languages        []string `xml:"configItem>languageList>iso639Id"`
+	Name        string `xml:"configItem>name"`
+	Description string `xml:"configItem>description"`
+	Vendor      string `xml:"configItem>vendor"`
 }
 
 type xmlLayout struct {
@@ -132,7 +126,7 @@ func readRegistry(path string) (*xmlRegistry, error) {
 
 func (r *Registry) merge(raw *xmlRegistry, extra bool) {
 	for _, m := range raw.Models {
-		r.Models = append(r.Models, Model{Name: m.Name, Description: m.Description, Vendor: m.Vendor})
+		r.Models = append(r.Models, Model(m))
 	}
 
 	layoutAt := make(map[string]int, len(r.Layouts))
@@ -144,11 +138,10 @@ func (r *Registry) merge(raw *xmlRegistry, extra bool) {
 		if !ok {
 			i = len(r.Layouts)
 			layoutAt[xl.Name] = i
-			r.Layouts = append(r.Layouts, Layout{Variant: toVariant(xl.xmlItem, extra, nil), Variants: []Variant{}})
+			r.Layouts = append(r.Layouts, Layout{Variant: Variant{Name: xl.Name, Description: xl.Description, Extra: extra}, Variants: []Variant{}})
 		}
-		parent := &r.Layouts[i]
 		for _, xv := range xl.Variants {
-			parent.Variants = append(parent.Variants, toVariant(xv, extra, &parent.Variant))
+			r.Layouts[i].Variants = append(r.Layouts[i].Variants, Variant{Name: xv.Name, Description: xv.Description, Extra: extra})
 		}
 	}
 
@@ -167,38 +160,6 @@ func (r *Registry) merge(raw *xmlRegistry, extra bool) {
 			r.OptionGroups[i].Options = append(r.OptionGroups[i].Options, Option{Name: o.Name, Description: o.Description})
 		}
 	}
-}
-
-// A variant without its own language or country list belongs to its layout's.
-func toVariant(item xmlItem, extra bool, parent *Variant) Variant {
-	v := Variant{
-		Name:             item.Name,
-		Description:      item.Description,
-		ShortDescription: item.ShortDescription,
-		Languages:        nonNil(item.Languages),
-		Countries:        nonNil(item.Countries),
-		Extra:            extra,
-	}
-	if parent == nil {
-		return v
-	}
-	if len(v.Languages) == 0 {
-		v.Languages = parent.Languages
-	}
-	if len(v.Countries) == 0 {
-		v.Countries = parent.Countries
-	}
-	if v.ShortDescription == "" {
-		v.ShortDescription = parent.ShortDescription
-	}
-	return v
-}
-
-func nonNil(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
 }
 
 // Describe returns the description of each layout and its variant at the same

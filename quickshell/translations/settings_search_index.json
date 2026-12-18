@@ -17272,6 +17272,30 @@
     "conditionKey": "inputCapable"
   },
   {
+    "section": "keyboardAdvanced",
+    "label": "Advanced",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "advanced",
+      "comma",
+      "input",
+      "keyboard",
+      "keymap",
+      "layout",
+      "libxkbcommon",
+      "model",
+      "options",
+      "separated",
+      "variant",
+      "xkb"
+    ],
+    "parentLabel": "Input",
+    "icon": "tune",
+    "description": "Advanced comma-separated libxkbcommon options.",
+    "conditionKey": "inputCapable"
+  },
+  {
     "section": "keyboardBehaviorSettings",
     "label": "Behavior",
     "tabIndex": 45,
@@ -17313,24 +17337,15 @@
     "tabIndex": 45,
     "category": "Keyboard",
     "keywords": [
-      "comma",
-      "empty",
       "input",
       "keyboard",
       "language",
       "layout",
       "layouts",
-      "leave",
-      "list",
-      "names",
-      "separated",
-      "settings",
-      "system",
       "xkb"
     ],
     "parentLabel": "Input",
     "icon": "keyboard",
-    "description": "Comma-separated list of layout names. Leave empty to use the system keyboard settings.",
     "conditionKey": "inputCapable"
   },
   {
