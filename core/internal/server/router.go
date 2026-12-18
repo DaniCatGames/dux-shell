@@ -40,6 +40,7 @@ import (
 	serverWeather "github.com/duxlabs-dev/dux-shell/core/internal/server/weather"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/wellbeing"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/wlroutput"
+	serverXkb "github.com/duxlabs-dev/dux-shell/core/internal/server/xkb"
 	"github.com/duxlabs-dev/dux-shell/core/internal/systemd"
 )
 
@@ -149,6 +150,8 @@ func newRequestMux(readiness *systemd.Readiness) *ipc.Mux {
 	mux.HandlePrefix("mime.", requestHandler(mime.HandleRequest))
 
 	mux.HandlePrefix("fcitx5.", requestHandler(fcitx5.HandleRequest))
+
+	mux.HandlePrefix("xkb.", requestHandler(serverXkb.HandleRequest))
 
 	mux.HandlePrefix("files.", func(ctx context.Context, conn *ipc.ConnWriter, req ipc.Request, _ *ipc.Subscriber) {
 		if filesService == nil {

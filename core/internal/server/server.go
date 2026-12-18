@@ -46,6 +46,7 @@ import (
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/wlroutput"
 	"github.com/duxlabs-dev/dux-shell/core/internal/systemd"
 	"github.com/duxlabs-dev/dux-shell/core/internal/utils"
+	"github.com/duxlabs-dev/dux-shell/core/internal/xkb"
 	"github.com/spf13/afero"
 )
 
@@ -617,6 +618,10 @@ func getCapabilities() Capabilities {
 
 	if fcitx5.Running() {
 		caps = append(caps, "fcitx5.running")
+	}
+
+	if _, err := xkb.FindRulesDir(); err == nil {
+		caps = append(caps, "xkb")
 	}
 
 	if networkManager != nil {
