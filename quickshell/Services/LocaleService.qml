@@ -14,6 +14,7 @@ Singleton {
     property int refCount: 0
 
     property var locale: ({})
+    property var keyboard: ({})
     // A setVariable merge into the pre-load {} would drop LANG.
     property bool loaded: false
     property var locales: []
@@ -65,6 +66,7 @@ Singleton {
 
     function updateState(data) {
         locale = data.locale || {};
+        keyboard = data.keyboard || {};
         loaded = true;
     }
 

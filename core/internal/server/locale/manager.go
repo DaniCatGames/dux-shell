@@ -20,8 +20,17 @@ const (
 	propsIface    = "org.freedesktop.DBus.Properties"
 )
 
+type Keyboard struct {
+	Layout         string `json:"layout"`
+	Model          string `json:"model"`
+	Variant        string `json:"variant"`
+	Options        string `json:"options"`
+	VConsoleKeymap string `json:"vconsoleKeymap"`
+}
+
 type State struct {
-	Locale map[string]string `json:"locale"`
+	Locale   map[string]string `json:"locale"`
+	Keyboard Keyboard          `json:"keyboard"`
 }
 
 type Manager struct {
@@ -41,7 +50,16 @@ func fetch(obj dbus.BusObject) (State, error) {
 	if err := obj.Call(propsIface+".GetAll", 0, dbusInterface).Store(&props); err != nil {
 		return State{}, err
 	}
-	return State{Locale: parseLocale(dbusutil.GetOr(props, "Locale", []string(nil)))}, nil
+	return State{
+		Locale: parseLocale(dbusutil.GetOr(props, "Locale", []string(nil))),
+		Keyboard: Keyboard{
+			Layout:         dbusutil.GetOr(props, "X11Layout", ""),
+			Model:          dbusutil.GetOr(props, "X11Model", ""),
+			Variant:        dbusutil.GetOr(props, "X11Variant", ""),
+			Options:        dbusutil.GetOr(props, "X11Options", ""),
+			VConsoleKeymap: dbusutil.GetOr(props, "VConsoleKeymap", ""),
+		},
+	}, nil
 }
 
 func parseLocale(entries []string) map[string]string {
