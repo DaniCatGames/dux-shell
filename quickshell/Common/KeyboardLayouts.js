@@ -28,6 +28,20 @@ function serialize(list) {
     };
 }
 
+// The tuple handed to localed and the greeter: the raw Advanced rows may hold spaces,
+// which localed's keymap check rejects. Null without layouts.
+function xkbNames(layouts, variants, model, options) {
+    const value = serialize(parse(layouts, variants));
+    if (!value.layouts)
+        return null;
+    return {
+        "layout": value.layouts,
+        "variant": value.variants,
+        "model": (model || "").trim(),
+        "options": (options || "").split(",").map(o => o.trim()).filter(o => o).join(",")
+    };
+}
+
 function remove(list, index) {
     return list.filter((_, i) => i !== index);
 }

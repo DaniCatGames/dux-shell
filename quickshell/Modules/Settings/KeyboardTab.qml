@@ -17,12 +17,12 @@ Item {
     property var parentModal: null
 
     readonly property var layoutList: KeyboardLayouts.parse(SettingsData.keyboardLayouts, SettingsData.keyboardVariants)
-    readonly property bool keymapActive: SettingsData.keyboardKeymapFile.trim() !== "" && (CompositorService.isNiri || CompositorService.isHyprland)
 
     Component.onCompleted: {
         XkbRegistryService.refCount++;
         LocaleService.refCount++;
         KeyboardLayoutService.consumers++;
+        GreeterService.ensureDetected();
     }
     Component.onDestruction: {
         XkbRegistryService.refCount--;
@@ -61,6 +61,17 @@ Item {
         commit("keyboardVariants", value.variants);
     }
 
+    // localed first: a cancelled prompt there skips the greeter sync and its sudo prompt.
+    function applyToSystem() {
+        const names = KeyboardLayoutService.systemNames;
+        if (!names)
+            return;
+        LocaleService.setX11Keyboard(names, ok => {
+            if (ok && GreeterService.configured)
+                GreeterService.sync();
+        });
+    }
+
     function commit(key, value) {
         if (SettingsData[key] === value)
             return;
@@ -86,7 +97,7 @@ Item {
     }
 
     component KeymapNotice: SettingsNavRow {
-        visible: SettingsData.keyboardKeymapFile.trim() !== "" && (CompositorService.isNiri || CompositorService.isHyprland)
+        visible: KeyboardLayoutService.keymapActive
         iconName: "description"
         title: I18n.tr("A keymap file overrides these settings")
         hint: SettingsData.keyboardKeymapFile
@@ -162,7 +173,7 @@ Item {
                     text: I18n.tr("Add")
                     iconName: "add"
                     buttonHeight: Theme.buttonHeightXS
-                    enabled: XkbRegistryService.registry !== null && !root.keymapActive
+                    enabled: XkbRegistryService.registry !== null && !KeyboardLayoutService.keymapActive
                     onClicked: root.showPicker()
                 }
 
@@ -171,7 +182,7 @@ Item {
                 // niri falls back to localed, the others to their own config, so name what is active instead.
                 SettingsEmptyRow {
                     visible: root.layoutList.length === 0
-                    enabled: !root.keymapActive
+                    enabled: !KeyboardLayoutService.keymapActive
                     text: KeyboardLayoutService.layoutKnown ? I18n.tr("No layouts set, using %1", "keyboard layouts empty state, %1 is the active layout name").arg(KeyboardLayoutService.currentLayout) : I18n.tr("No layouts set", "keyboard layouts empty state")
                 }
 
@@ -179,7 +190,7 @@ Item {
                     id: layoutReorder
 
                     visible: root.layoutList.length > 0
-                    enabled: !root.keymapActive
+                    enabled: !KeyboardLayoutService.keymapActive
                     model: root.layoutList
                     onReordered: indices => root.saveLayouts(indices.map(i => root.layoutList[i]))
 
@@ -210,7 +221,7 @@ Item {
 
                 OptionRow {
                     visible: root.layoutList.length > 1
-                    enabled: !root.keymapActive
+                    enabled: !KeyboardLayoutService.keymapActive
                     tags: ["keyboard", "layout", "switch", "shortcut", "xkb"]
                     settingKey: "keyboardSwitchShortcut"
                     text: I18n.tr("Switch layout shortcut")
@@ -232,7 +243,7 @@ Item {
                 KeymapNotice {}
 
                 OptionRow {
-                    enabled: !root.keymapActive
+                    enabled: !KeyboardLayoutService.keymapActive
                     tags: ["keyboard", "caps", "lock", "escape", "ctrl", "remap"]
                     settingKey: "keyboardCapsLock"
                     text: I18n.tr("Caps lock key")
@@ -241,7 +252,7 @@ Item {
                 }
 
                 OptionRow {
-                    enabled: !root.keymapActive
+                    enabled: !KeyboardLayoutService.keymapActive
                     tags: ["keyboard", "compose", "accent", "special", "characters"]
                     settingKey: "keyboardCompose"
                     text: I18n.tr("Compose key")
@@ -251,7 +262,7 @@ Item {
                 }
 
                 SettingsToggleRow {
-                    enabled: !root.keymapActive
+                    enabled: !KeyboardLayoutService.keymapActive
                     tags: ["keyboard", "alt", "super", "swap", "mac"]
                     settingKey: "keyboardSwapAltSuper"
                     text: I18n.tr("Swap Alt and Super")
@@ -268,6 +279,31 @@ Item {
                 title: I18n.tr("Behavior")
                 settingKey: "keyboardBehaviorSettings"
                 iconName: "settings"
+
+                SettingsRow {
+                    id: systemRow
+
+                    readonly property var names: KeyboardLayoutService.systemNames
+                    readonly property var system: LocaleService.keyboard
+                    readonly property bool applied: names !== null && system.layout === names.layout && (system.variant || "") === names.variant && (system.model || "") === names.model && (system.options || "") === names.options
+                    readonly property bool working: LocaleService.busy || GreeterService.syncing
+                    readonly property string systemLayouts: KeyboardLayouts.parse(system.layout, system.variant).map(e => KeyboardLayouts.describe(XkbRegistryService.registry, e) || KeyboardLayouts.code(e)).join(", ")
+
+                    visible: LocaleService.available
+                    tags: ["keyboard", "layout", "system", "greeter", "login", "console", "tty", "localed"]
+                    settingKey: "keyboardApplySystem"
+                    iconName: "computer"
+                    title: I18n.tr("Apply to system", "keyboard settings row, pushes the layout to the login screen and console")
+                    subtitle: what = I18n.tr("Use these settings on the login screen and in the console", "keyboard apply to system description")
+
+                    DButton {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: I18n.tr("Apply")
+                        busy: systemRow.working
+                        enabled: LocaleService.loaded && systemRow.names !== null && !systemRow.applied && !systemRow.working
+                        onClicked: root.applyToSystem()
+                    }
+                }
 
                 SettingsButtonGroupRow {
                     visible: CompositorService.isNiri

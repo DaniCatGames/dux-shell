@@ -113,6 +113,22 @@ Singleton {
         setLocale(vars);
     }
 
+    function setX11Keyboard(names, done) {
+        pending++;
+        DMSService.sendRequest("locale.setX11Keyboard", names, response => {
+            if (response.error) {
+                root.log.warn("locale.setX11Keyboard failed: " + response.error);
+                ToastService.showError(I18n.tr("Could not change the system keyboard layout", "toast title when a system keyboard layout change is rejected"), response.error);
+            }
+            DMSService.sendRequest("locale.getState", null, state => {
+                pending--;
+                if (state.result)
+                    root.updateState(state.result);
+                done?.(response.result?.success === true);
+            }, 5000);
+        }, 300000);
+    }
+
     function setLocale(vars) {
         pending++;
         // wait for 5 minutes, same as polkit prompt expiry time

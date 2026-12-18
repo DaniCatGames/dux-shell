@@ -28,6 +28,12 @@ test("reordering or removing a layout keeps its variant", () => {
     assert.deepEqual({ ...layouts.serialize(layouts.remove(list, 0)) }, { layouts: "de,fr", variants: "nodeadkeys" });
 });
 
+test("xkbNames normalizes the raw settings and needs a layout", () => {
+    assert.deepEqual({ ...layouts.xkbNames(" us , de", " , nodeadkeys", " pc105 ", " grp:alt_shift_toggle, ,ctrl:nocaps ") },
+        { layout: "us,de", variant: ",nodeadkeys", model: "pc105", options: "grp:alt_shift_toggle,ctrl:nocaps" });
+    assert.equal(layouts.xkbNames(" , ", "dvorak", "pc105", "ctrl:nocaps"), null);
+});
+
 test("describe falls back to empty for unknown pairs", () => {
     const registry = { layouts: [{ name: "de", description: "German", variants: [{ name: "nodeadkeys", description: "German (no dead keys)" }] }] };
     assert.deepEqual(

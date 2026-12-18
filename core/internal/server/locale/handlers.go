@@ -1,11 +1,28 @@
 package locale
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/duxlabs-dev/dux-go/ipc"
+	"github.com/duxlabs-dev/dux-go/ipc/params"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/models"
+	"github.com/godbus/dbus/v5"
 )
+
+// respondSet reports a dismissed polkit prompt as success false, not an error: the user chose it.
+// localed can't tell it apart from a denial by policy.
+func respondSet(conn *ipc.ConnWriter, req ipc.Request, err error) {
+	var dbusErr dbus.Error
+	switch {
+	case err == nil:
+		conn.Respond(req.ID, models.SuccessResult{Success: true})
+	case errors.As(err, &dbusErr) && dbusErr.Name == "org.freedesktop.DBus.Error.AccessDenied":
+		conn.Respond(req.ID, models.SuccessResult{Success: false})
+	default:
+		conn.RespondError(req.ID, err.Error())
+	}
+}
 
 func HandleRequest(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
 	switch req.Method {
@@ -15,6 +32,8 @@ func HandleRequest(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
 		handleListLocales(conn, req, m)
 	case "locale.setLocale":
 		handleSetLocale(conn, req, m)
+	case "locale.setX11Keyboard":
+		handleSetX11Keyboard(conn, req, m)
 	case "locale.subscribe":
 		models.StreamSubscription(conn, req, m, fmt.Sprintf("client-%p", conn), false)
 	default:
@@ -29,6 +48,21 @@ func handleListLocales(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
 		return
 	}
 	conn.Respond(req.ID, locales)
+}
+
+func handleSetX11Keyboard(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
+	layout, err := params.String(req.Params, "layout")
+	if err != nil {
+		conn.RespondError(req.ID, err.Error())
+		return
+	}
+	k := Keyboard{
+		Layout:  layout,
+		Model:   params.StringOpt(req.Params, "model", ""),
+		Variant: params.StringOpt(req.Params, "variant", ""),
+		Options: params.StringOpt(req.Params, "options", ""),
+	}
+	respondSet(conn, req, m.SetX11Keyboard(k))
 }
 
 func handleSetLocale(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
@@ -46,9 +80,5 @@ func handleSetLocale(conn *ipc.ConnWriter, req ipc.Request, m *Manager) {
 		}
 		vars[k] = s
 	}
-	if err := m.SetLocale(vars); err != nil {
-		conn.RespondError(req.ID, err.Error())
-		return
-	}
-	conn.Respond(req.ID, models.SuccessResult{Success: true})
+	respondSet(conn, req, m.SetLocale(vars))
 }

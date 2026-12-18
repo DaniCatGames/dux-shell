@@ -125,6 +125,12 @@ func (m *Manager) SetLocale(vars map[string]string) error {
 	return m.Obj.Call(dbusInterface+".SetLocale", 0, entries, true).Err
 }
 
+// SetX11Keyboard sets the keyboard of the console and of greeters that read localed. convert
+// also picks a matching console keymap; without a match the console keeps its own.
+func (m *Manager) SetX11Keyboard(k Keyboard) error {
+	return m.Obj.Call(dbusInterface+".SetX11Keyboard", 0, k.Layout, k.Model, k.Variant, k.Options, true, true).Err
+}
+
 func buildEntries(vars map[string]string) ([]string, error) {
 	entries := make([]string, 0, len(vars))
 	for k, v := range vars {

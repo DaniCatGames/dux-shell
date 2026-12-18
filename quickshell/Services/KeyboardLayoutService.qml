@@ -6,6 +6,7 @@ import Quickshell.Hyprland
 import Quickshell.I3
 import qs.Common
 import qs.Services
+import "../Common/KeyboardLayouts.js" as KeyboardLayouts
 
 Singleton {
     id: root
@@ -17,6 +18,9 @@ Singleton {
     property int _polledCount: 0
     property int _polledIndex: -1
     property string _hyprlandKeyboard: ""
+
+    readonly property bool keymapActive: SettingsData.keyboardKeymapFile.trim() !== "" && (CompositorService.isNiri || CompositorService.isHyprland)
+    readonly property var systemNames: keymapActive ? null : KeyboardLayouts.xkbNames(SettingsData.keyboardLayouts, SettingsData.keyboardVariants, SettingsData.keyboardModel, SettingsData.keyboardOptions)
 
     readonly property bool available: {
         switch (CompositorService.compositor) {

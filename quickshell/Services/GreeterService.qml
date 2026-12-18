@@ -24,6 +24,20 @@ Singleton {
     readonly property bool linked: slotState === "live"
     readonly property bool profileSyncSufficient: configured && inGroup
 
+    // dms-greeter copies XKB_DEFAULT_* from its environment into greeter.env. null unsets, so a session
+    // value can't pair with the shell's layout.
+    readonly property var xkbEnvironment: {
+        const names = KeyboardLayoutService.systemNames;
+        if (!names)
+            return ({});
+        return {
+            "XKB_DEFAULT_LAYOUT": names.layout,
+            "XKB_DEFAULT_VARIANT": names.variant || null,
+            "XKB_DEFAULT_MODEL": names.model || null,
+            "XKB_DEFAULT_OPTIONS": names.options || null
+        };
+    }
+
     signal syncFinished
 
     function refresh() {
@@ -169,6 +183,7 @@ exit 0`]
         id: syncProcess
 
         command: ["dms-greeter", "sync", "--yes"]
+        environment: root.xkbEnvironment
 
         stdout: StdioCollector {
             id: syncOut
@@ -235,6 +250,7 @@ exit 0`]
         id: terminalFallbackProcess
 
         command: ["dms-greeter", "sync", "--terminal", "--yes"]
+        environment: root.xkbEnvironment
 
         stderr: StdioCollector {
             id: terminalFallbackErr

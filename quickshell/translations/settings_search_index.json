@@ -17296,6 +17296,27 @@
     "conditionKey": "inputCapable"
   },
   {
+    "section": "keyboardApplySystem",
+    "label": "Apply to system",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "apply",
+      "console",
+      "greeter",
+      "input",
+      "keyboard",
+      "layout",
+      "localed",
+      "login",
+      "system",
+      "tty"
+    ],
+    "parentLabel": "Input",
+    "icon": "computer",
+    "conditionKey": "inputCapable"
+  },
+  {
     "section": "keyboardBehaviorSettings",
     "label": "Behavior",
     "tabIndex": 45,
