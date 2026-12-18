@@ -17314,6 +17314,45 @@
     "conditionKey": "inputCapable"
   },
   {
+    "section": "keyboardCapsLock",
+    "label": "Caps lock key",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "caps",
+      "ctrl",
+      "escape",
+      "input",
+      "key",
+      "keyboard",
+      "lock",
+      "remap"
+    ],
+    "parentLabel": "Input",
+    "conditionKey": "inputCapable"
+  },
+  {
+    "section": "keyboardCompose",
+    "label": "Compose key",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "accent",
+      "characters",
+      "compose",
+      "input",
+      "key",
+      "keyboard",
+      "press",
+      "sequence",
+      "special",
+      "type"
+    ],
+    "parentLabel": "Input",
+    "description": "Press it, then a sequence like ' and e, to type é.",
+    "conditionKey": "inputCapable"
+  },
+  {
     "section": "_tab_45",
     "label": "Keyboard",
     "tabIndex": 45,
@@ -17332,6 +17371,27 @@
     "conditionKey": "inputCapable"
   },
   {
+    "section": "keyboardKeymapFile",
+    "label": "Keymap file",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "above",
+      "absolute",
+      "file",
+      "input",
+      "keyboard",
+      "keymap",
+      "layouts",
+      "overrides",
+      "path",
+      "variants"
+    ],
+    "parentLabel": "Input",
+    "description": "Absolute or ~/ path to a .xkb keymap file. Overrides layouts/variants above.",
+    "conditionKey": "isHyprlandOrNiri"
+  },
+  {
     "section": "keyboardLayoutsSettings",
     "label": "Layouts",
     "tabIndex": 45,
@@ -17346,6 +17406,19 @@
     ],
     "parentLabel": "Input",
     "icon": "keyboard",
+    "conditionKey": "inputCapable"
+  },
+  {
+    "section": "keyboardModel",
+    "label": "Model",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "input",
+      "keyboard",
+      "model"
+    ],
+    "parentLabel": "Input",
     "conditionKey": "inputCapable"
   },
   {
@@ -17410,7 +17483,44 @@
     "conditionKey": "inputCapable"
   },
   {
-    "section": "keyboardOptions",
+    "section": "keyboardKeysSettings",
+    "label": "Special keys",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "alt",
+      "caps",
+      "compose",
+      "input",
+      "keyboard",
+      "keys",
+      "options",
+      "special",
+      "super",
+      "xkb"
+    ],
+    "parentLabel": "Input",
+    "icon": "keyboard_command_key",
+    "conditionKey": "inputCapable"
+  },
+  {
+    "section": "keyboardSwapAltSuper",
+    "label": "Swap Alt and Super",
+    "tabIndex": 45,
+    "category": "Keyboard",
+    "keywords": [
+      "alt",
+      "input",
+      "keyboard",
+      "mac",
+      "super",
+      "swap"
+    ],
+    "parentLabel": "Input",
+    "conditionKey": "inputCapable"
+  },
+  {
+    "section": "keyboardSwitchShortcut",
     "label": "Switch layout shortcut",
     "tabIndex": 45,
     "category": "Keyboard",

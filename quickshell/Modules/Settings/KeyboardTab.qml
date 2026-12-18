@@ -1,10 +1,12 @@
 import QtQuick
 import Quickshell
 import qs.Common
+import qs.Modals.FileBrowser
 import qs.Services
 import qs.DCommon.Widgets
 import qs.Modules.Settings.Widgets
 import "../../Common/KeyboardLayouts.js" as KeyboardLayouts
+import "../../Common/KeyboardOptions.js" as KeyboardOptions
 
 Item {
     id: root
@@ -15,6 +17,7 @@ Item {
     property var parentModal: null
 
     readonly property var layoutList: KeyboardLayouts.parse(SettingsData.keyboardLayouts, SettingsData.keyboardVariants)
+    readonly property bool keymapActive: SettingsData.keyboardKeymapFile.trim() !== "" && (CompositorService.isNiri || CompositorService.isHyprland)
 
     Component.onCompleted: {
         XkbRegistryService.refCount++;
@@ -62,6 +65,48 @@ Item {
         if (SettingsData[key] === value)
             return;
         SettingsData.set(key, value);
+    }
+
+    component OptionRow: SettingsDropdownRow {
+        required property string group
+        required property var labels
+        readonly property string current: KeyboardOptions.valueFor(group, SettingsData.keyboardOptions)
+        readonly property var values: KeyboardOptions.values(group)
+        readonly property bool known: values.includes(current)
+
+        options: known ? labels : labels.concat(current)
+        optionValues: known ? values : values.concat(current)
+        emptyText: labels[values.indexOf("")]
+        currentValue: current
+        onValueChanged: value => {
+            const next = KeyboardOptions.withValue(group, SettingsData.keyboardOptions, value);
+            if (next !== SettingsData.keyboardOptions)
+                SettingsData.set("keyboardOptions", next);
+        }
+    }
+
+    component KeymapNotice: SettingsNavRow {
+        visible: SettingsData.keyboardKeymapFile.trim() !== "" && (CompositorService.isNiri || CompositorService.isHyprland)
+        iconName: "description"
+        title: I18n.tr("A keymap file overrides these settings")
+        hint: SettingsData.keyboardKeymapFile
+        onClicked: SettingsSearchService.navigateToSection("keyboardKeymapFile")
+    }
+
+    LazyLoader {
+        id: keymapBrowserLoader
+
+        active: false
+
+        FileBrowserModal {
+            parentModal: root.parentModal
+            browserTitle: I18n.tr("Select keymap file", "file browser title")
+            bucket: "keymap"
+            showHiddenFiles: true
+            filters: ["*.xkb"]
+            onAccepted: paths => root.commit("keyboardKeymapFile", paths[0])
+            onDialogClosed: Qt.callLater(() => keymapBrowserLoader.active = false)
+        }
     }
 
     LazyLoader {
@@ -117,13 +162,16 @@ Item {
                     text: I18n.tr("Add")
                     iconName: "add"
                     buttonHeight: Theme.buttonHeightXS
-                    enabled: XkbRegistryService.registry !== null
+                    enabled: XkbRegistryService.registry !== null && !root.keymapActive
                     onClicked: root.showPicker()
                 }
+
+                KeymapNotice {}
 
                 // niri falls back to localed, the others to their own config, so name what is active instead.
                 SettingsEmptyRow {
                     visible: root.layoutList.length === 0
+                    enabled: !root.keymapActive
                     text: KeyboardLayoutService.layoutKnown ? I18n.tr("No layouts set, using %1", "keyboard layouts empty state, %1 is the active layout name").arg(KeyboardLayoutService.currentLayout) : I18n.tr("No layouts set", "keyboard layouts empty state")
                 }
 
@@ -131,6 +179,7 @@ Item {
                     id: layoutReorder
 
                     visible: root.layoutList.length > 0
+                    enabled: !root.keymapActive
                     model: root.layoutList
                     onReordered: indices => root.saveLayouts(indices.map(i => root.layoutList[i]))
 
@@ -141,7 +190,6 @@ Item {
                         readonly property string description: KeyboardLayouts.describe(XkbRegistryService.registry, modelData)
 
                         reorderList: layoutReorder
-                        reorderEnabled: root.layoutList.length > 1
                         title: description || KeyboardLayouts.code(modelData)
                         subtitle: {
                             const code = description ? KeyboardLayouts.code(modelData) : "";
@@ -160,44 +208,55 @@ Item {
                     }
                 }
 
-                SettingsDropdownRow {
+                OptionRow {
+                    visible: root.layoutList.length > 1
+                    enabled: !root.keymapActive
                     tags: ["keyboard", "layout", "switch", "shortcut", "xkb"]
-                    settingKey: "keyboardOptions"
-                    resetKeys: []
+                    settingKey: "keyboardSwitchShortcut"
                     text: I18n.tr("Switch layout shortcut")
-                    options: [I18n.tr("Alt + Shift"), I18n.tr("Both Shift keys"), I18n.tr("Caps lock"), I18n.tr("Custom / None")]
-                    description: currentValue === options[0] ? I18n.tr("Alt + Shift shortcuts in apps and keybinds stop working.") : ""
-                    currentValue: {
-                        const opt = SettingsData.keyboardOptions;
-                        if (opt.includes("grp:alt_shift_toggle"))
-                            return options[0];
-                        if (opt.includes("grp:shifts_toggle"))
-                            return options[1];
-                        if (opt.includes("grp:caps_toggle"))
-                            return options[2];
-                        return options[3];
-                    }
-                    onValueChanged: value => {
-                        const idx = options.indexOf(value);
-                        let opt = SettingsData.keyboardOptions.split(",").filter(o => !o.startsWith("grp:")).join(",");
+                    group: "switchShortcut"
+                    labels: [I18n.tr("Alt + Shift"), I18n.tr("Both Shift keys"), I18n.tr("Caps lock"), I18n.tr("Ctrl + Shift"), I18n.tr("None")]
+                    description: current === "grp:alt_shift_toggle" ? I18n.tr("Alt + Shift shortcuts in apps and keybinds stop working.") : ""
+                }
+            }
+        }
 
-                        let newGrp = "";
-                        switch (idx) {
-                        case 0:
-                            newGrp = "grp:alt_shift_toggle";
-                            break;
-                        case 1:
-                            newGrp = "grp:shifts_toggle";
-                            break;
-                        case 2:
-                            newGrp = "grp:caps_toggle";
-                            break;
-                        }
+        SettingsDeferred {
+            SettingsCard {
+                width: parent.width
+                tags: ["keyboard", "options", "caps", "compose", "super", "alt", "xkb"]
+                title: I18n.tr("Special keys", "keyboard settings card for remapping Caps Lock, Compose, Alt and Super")
+                settingKey: "keyboardKeysSettings"
+                iconName: "keyboard_command_key"
 
-                        if (newGrp)
-                            opt = opt ? opt + "," + newGrp : newGrp;
-                        SettingsData.set("keyboardOptions", opt);
-                    }
+                KeymapNotice {}
+
+                OptionRow {
+                    enabled: !root.keymapActive
+                    tags: ["keyboard", "caps", "lock", "escape", "ctrl", "remap"]
+                    settingKey: "keyboardCapsLock"
+                    text: I18n.tr("Caps lock key")
+                    group: "capsLock"
+                    labels: [I18n.tr("Caps lock"), I18n.tr("Ctrl", "key name"), I18n.tr("Swap with Ctrl", "caps lock key option"), I18n.tr("Escape", "key name"), I18n.tr("Swap with Escape", "caps lock key option"), I18n.tr("Backspace", "key name")]
+                }
+
+                OptionRow {
+                    enabled: !root.keymapActive
+                    tags: ["keyboard", "compose", "accent", "special", "characters"]
+                    settingKey: "keyboardCompose"
+                    text: I18n.tr("Compose key")
+                    description: I18n.tr("Press it, then a sequence like ' and e, to type é.")
+                    group: "compose"
+                    labels: [I18n.tr("Off"), I18n.tr("Right Alt", "key name"), I18n.tr("Right Ctrl", "key name"), I18n.tr("Menu", "key name"), I18n.tr("Caps lock")]
+                }
+
+                SettingsToggleRow {
+                    enabled: !root.keymapActive
+                    tags: ["keyboard", "alt", "super", "swap", "mac"]
+                    settingKey: "keyboardSwapAltSuper"
+                    text: I18n.tr("Swap Alt and Super")
+                    checked: KeyboardOptions.valueFor("altSuper", SettingsData.keyboardOptions) !== ""
+                    onToggled: checked => root.commit("keyboardOptions", KeyboardOptions.withValue("altSuper", SettingsData.keyboardOptions, checked ? "altwin:swap_alt_win" : ""))
                 }
             }
         }
@@ -295,7 +354,9 @@ Item {
                         onEditingFinished: value => root.commit("keyboardOptions", value)
                     }
 
+                    // Without the registry the model can only be typed.
                     SettingsTextFieldRow {
+                        visible: !XkbRegistryService.available
                         resetKeys: ["keyboardModel"]
                         leftIconName: "keyboard"
                         text: I18n.tr("Model", "noun, hardware model of keyboard, display or printer")
@@ -304,15 +365,37 @@ Item {
                         onEditingFinished: value => root.commit("keyboardModel", value)
                     }
 
+                    SettingsDropdownRow {
+                        readonly property var models: KeyboardOptions.models(XkbRegistryService.registry, SettingsData.keyboardModel)
+
+                        visible: XkbRegistryService.available
+                        settingKey: "keyboardModel"
+                        text: I18n.tr("Model", "noun, hardware model of keyboard, display or printer")
+                        enableFuzzySearch: true
+                        options: [I18n.tr("Default")].concat(models.map(m => m.description))
+                        optionValues: [""].concat(models.map(m => m.name))
+                        emptyText: I18n.tr("Default")
+                        currentValue: SettingsData.keyboardModel
+                        onValueChanged: value => root.commit("keyboardModel", value)
+                    }
+
                     SettingsTextFieldRow {
                         visible: CompositorService.isNiri || CompositorService.isHyprland
-                        resetKeys: ["keyboardKeymapFile"]
+                        settingKey: "keyboardKeymapFile"
                         leftIconName: "description"
                         text: I18n.tr("Keymap file")
                         description: I18n.tr("Absolute or ~/ path to a .xkb keymap file. Overrides layouts/variants above.")
                         value: SettingsData.keyboardKeymapFile
                         placeholderText: "~/.config/keymap.xkb"
                         onEditingFinished: value => root.commit("keyboardKeymapFile", value)
+
+                        actions: DButton {
+                            text: I18n.tr("Browse")
+                            onClicked: {
+                                keymapBrowserLoader.active = true;
+                                (keymapBrowserLoader.item as FileBrowserModal)?.open();
+                            }
+                        }
                     }
                 }
             }
