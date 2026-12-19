@@ -161,6 +161,14 @@ Item {
             visibleCondition: CompositorService.supportsInputConfig
         }
 
+        SettingsSetupBanner {
+            visible: Fcitx5Service.configurable
+            iconName: "language"
+            text: I18n.tr("fcitx5 is running and sets the layout for each input method, so it overrides these layouts.", "keyboard settings banner when fcitx5 manages layouts")
+            actionText: I18n.tr("Input Method Framework", "Name of settings tab for fcitx5 configuration")
+            onActionClicked: root.parentModal?.navigateTo("fcitx5")
+        }
+
         SettingsDeferred {
             SettingsCard {
                 width: parent.width
@@ -229,6 +237,18 @@ Item {
                     labels: [I18n.tr("Alt + Shift"), I18n.tr("Both Shift keys"), I18n.tr("Caps lock"), I18n.tr("Ctrl + Shift"), I18n.tr("None")]
                     description: current === "grp:alt_shift_toggle" ? I18n.tr("Alt + Shift shortcuts in apps and keybinds stop working.") : ""
                 }
+
+                SettingsTextFieldRow {
+                    leftIconName: "edit"
+                    placeholderText: I18n.tr("Type here to test", "keyboard layout test field placeholder")
+
+                    actions: StyledText {
+                        visible: KeyboardLayoutService.layoutKnown
+                        text: KeyboardLayoutService.currentLayout
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.surfaceVariantText
+                    }
+                }
             }
         }
 
@@ -294,7 +314,7 @@ Item {
                     settingKey: "keyboardApplySystem"
                     iconName: "computer"
                     title: I18n.tr("Apply to system", "keyboard settings row, pushes the layout to the login screen and console")
-                    subtitle: what = I18n.tr("Use these settings on the login screen and in the console", "keyboard apply to system description")
+                    subtitle: I18n.tr("Use these settings on the login screen and in the console", "keyboard apply to system description")
 
                     DButton {
                         anchors.verticalCenter: parent.verticalCenter
