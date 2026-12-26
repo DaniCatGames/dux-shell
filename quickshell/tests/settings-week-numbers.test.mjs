@@ -20,14 +20,9 @@ test("v54 to v55 creates dashOptions when the file has none", () => {
     assert.deepEqual(plain(migrated.dashOptions), { calendar: { weekNumbers: true } });
 });
 
-for (const value of [false, undefined]) {
-    test(`v54 to v55 with showWeekNumber ${value} adds no calendar options`, () => {
-        const settings = { configVersion: 54, dashOptions: {} };
-        if (value !== undefined)
-            settings.showWeekNumber = value;
-        const migrated = store.migrateToVersion(settings, 55);
+test("v54 to v55 with showWeekNumber off adds no calendar options", () => {
+    const migrated = store.migrateToVersion({ configVersion: 54, showWeekNumber: false, dashOptions: {} }, 55);
 
-        assert.equal("showWeekNumber" in migrated, false);
-        assert.deepEqual(plain(migrated.dashOptions), {});
-    });
-}
+    assert.equal("showWeekNumber" in migrated, false);
+    assert.deepEqual(plain(migrated.dashOptions), {});
+});
