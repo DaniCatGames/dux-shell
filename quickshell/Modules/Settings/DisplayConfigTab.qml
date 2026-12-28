@@ -34,6 +34,10 @@ Item {
     property string renameProfileName: ""
     property var editMonitorSelection: ({})
 
+    onVisibleChanged: UmbrielService.outputsWanted = visible && CompositorService.isUmbriel
+    Component.onCompleted: UmbrielService.outputsWanted = visible && CompositorService.isUmbriel
+    Component.onDestruction: UmbrielService.outputsWanted = false
+
     function getProfileOptions() {
         return Object.values(DisplayConfigState.validatedProfiles).filter(p => p.name !== "").map(p => p.name);
     }
@@ -93,6 +97,13 @@ Item {
         IncludeSetupBanner {
             include: DisplayConfigState.include
             visibleCondition: DisplayConfigState.hasOutputBackend
+        }
+
+        SettingsNoteRow {
+            width: parent?.width ?? 0
+            visible: CompositorService.isUmbriel && DisplayConfigState.includeStatus.included && UmbrielService.outputsShadowed.length > 0
+            noteIconName: "warning"
+            text: I18n.tr("Your config.toml overrides DMS display settings: %1", "warning listing keys from Umbriel's config.toml that override DMS-generated display settings").arg(UmbrielService.outputsShadowed.join(", "))
         }
 
         SettingsDeferred {

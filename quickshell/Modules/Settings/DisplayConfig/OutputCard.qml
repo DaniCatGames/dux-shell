@@ -26,6 +26,8 @@ Column {
             return DisplayConfigState.getHyprlandSetting(root.outputData, root.outputName, "disabled", false);
         if (CompositorService.isNiri)
             return DisplayConfigState.getNiriSetting(root.outputData, root.outputName, "disabled", false);
+        if (CompositorService.isUmbriel)
+            return DisplayConfigState.isUmbrielOutputDisabled(root.outputName);
         return false;
     }
     readonly property bool isLeased: {
@@ -210,7 +212,7 @@ Column {
         }
 
         SettingsToggleRow {
-            visible: root.isActive && root.vrrSupported && !CompositorService.isHyprland && !CompositorService.isNiri
+            visible: root.isActive && root.vrrSupported && !CompositorService.isHyprland && !CompositorService.isNiri && !CompositorService.isUmbriel
             text: I18n.tr("Variable refresh rate")
             checked: {
                 const pendingVrr = DisplayConfigState.getPendingValue(root.outputName, "vrr");
@@ -331,6 +333,8 @@ Column {
                 return "NiriOutputSettings.qml";
             case "hyprland":
                 return "HyprlandOutputSettings.qml";
+            case "umbriel":
+                return "UmbrielOutputSettings.qml";
             default:
                 return "";
             }

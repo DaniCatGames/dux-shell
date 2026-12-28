@@ -57,7 +57,7 @@ var resolveIncludeCmd = &cobra.Command{
 				"colors.conf",
 			}
 			if strings.EqualFold(args[0], "umbriel") {
-				names = append(names, "layout.toml", "cursor.toml", "windowrules.toml", "colors.toml", "animations.toml")
+				names = append(names, "outputs.toml", "layout.toml", "cursor.toml", "windowrules.toml", "colors.toml", "animations.toml")
 			}
 			return names, cobra.ShellCompDirectiveNoFileComp
 		}

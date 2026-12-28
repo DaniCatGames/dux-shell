@@ -10,6 +10,7 @@ import qs.Services
 import qs.Modules.Settings.Widgets
 import "../../../Common/ConfigIncludeResolve.js" as ConfigIncludeResolve
 import "../../../Common/OutputModel.js" as OutputModel
+import "../../../Common/UmbrielConfig.js" as UmbrielConfig
 
 Singleton {
     id: root
@@ -829,6 +830,8 @@ Singleton {
             // niri keys some outputs differently, and detection can finish after they arrived
             if (CompositorService.isNiri)
                 root.outputs = root.buildOutputsMap();
+            if (CompositorService.isUmbriel)
+                root.reloadSavedOutputs();
             root.include.check();
             root.publishActiveProfileModes();
         }
@@ -993,6 +996,8 @@ Singleton {
             return OutputModel.parseHyprlandOutputs(content);
         case "mango":
             return OutputModel.parseMangoOutputs(content);
+        case "umbriel":
+            return UmbrielConfig.parseOutputs(content);
         default:
             return {};
         }
@@ -1083,6 +1088,13 @@ Singleton {
             }
         case "mango":
             MangoService.generateOutputsConfig(outputsData, finish);
+            break;
+        case "umbriel":
+            UmbrielService.generateOutputsConfig(withUmbrielSettings(outputsData), success => {
+                if (success)
+                    reloadSavedOutputs();
+                finish(success);
+            });
             break;
         default:
             {
@@ -1220,6 +1232,55 @@ Singleton {
         entry.logical.transform = saved.logical.transform;
     }
 
+    // Umbriel's VRR, HDR and tearing are policies the live output state cannot report, so they come from our own fragment.
+    function withUmbrielSettings(outputsData) {
+        const result = JSON.parse(JSON.stringify(outputsData));
+        const single = Object.keys(outputs).length <= 1;
+        for (const name in result) {
+            const entry = result[name];
+            if (!entry.umbriel)
+                entry.umbriel = Object.assign({}, findSavedParsedOutput(name)?.umbriel);
+            if (single)
+                delete entry.umbriel.disabled;
+        }
+        return result;
+    }
+
+    function getUmbrielSetting(outputName, key) {
+        const pending = pendingChanges[outputName]?.umbriel;
+        if (pending && (key in pending))
+            return pending[key] ?? undefined;
+        return findSavedParsedOutput(outputName)?.umbriel?.[key];
+    }
+
+    function isUmbrielOutputDisabled(outputName) {
+        return UmbrielConfig.outputDisabled(outputs[outputName], pendingChanges[outputName]?.umbriel);
+    }
+
+    // DMS can only turn back on what its own fragment turned off.
+    function isUmbrielOutputOffElsewhere(outputName) {
+        return outputs[outputName]?.enabled === false && findSavedParsedOutput(outputName)?.umbriel?.disabled !== true;
+    }
+
+    function setUmbrielSetting(outputName, key, value) {
+        setPendingChange(outputName, "umbriel", Object.assign({}, getPendingValue(outputName, "umbriel"), {
+            [key]: value
+        }));
+    }
+
+    function addUmbrielWorkspaceName(outputName, name) {
+        const namesOf = output => {
+            const value = getUmbrielSetting(output, "workspaces");
+            return Array.isArray(value) ? value : [];
+        };
+        // QV4 has no Array.prototype.flatMap.
+        const taken = Object.keys(outputs).filter(other => other !== outputName).reduce((all, other) => all.concat(namesOf(other)), []);
+        const names = UmbrielConfig.addWorkspaceName(namesOf(outputName), name, taken);
+        if (names)
+            setUmbrielSetting(outputName, "workspaces", names);
+        return names !== null;
+    }
+
     function buildOutputsWithPendingChanges() {
         const result = {};
 
@@ -1261,6 +1322,10 @@ Singleton {
                 result[outputName].vrr_enabled = changes.vrr;
             if (changes.mirror !== undefined)
                 result[outputName].mirror = changes.mirror;
+        }
+        if (CompositorService.isUmbriel) {
+            for (const outputName in outputs)
+                result[outputName].umbriel = UmbrielConfig.mergeOutputSettings(findSavedParsedOutput(outputName)?.umbriel, pendingChanges[outputName]?.umbriel);
         }
         return normalizeOutputPositions(result);
     }
@@ -1398,8 +1463,18 @@ Singleton {
     }
 
     function initOriginalOutputs() {
-        if (!originalOutputs)
-            originalOutputs = JSON.parse(JSON.stringify(outputs));
+        if (originalOutputs)
+            return;
+        const snapshot = JSON.parse(JSON.stringify(outputs));
+        if (!CompositorService.isUmbriel) {
+            originalOutputs = snapshot;
+            return;
+        }
+        for (const name in snapshot) {
+            if (snapshot[name].enabled === false)
+                overlaySavedDisabledOutput(snapshot[name], name);
+        }
+        originalOutputs = withUmbrielSettings(snapshot);
     }
 
     function setPendingChange(outputName, key, value) {
@@ -1456,7 +1531,7 @@ Singleton {
     // Prevents disabling all outputs and prevents disabling the only output
     // in a single-display configuration.
     function canDisableOutput() {
-        if (!CompositorService.isNiri && !CompositorService.isHyprland)
+        if (!CompositorService.isNiri && !CompositorService.isHyprland && !CompositorService.isUmbriel)
             return false;
         const totalOutputs = Object.keys(outputs).length;
         if (totalOutputs <= 1)
@@ -1468,6 +1543,8 @@ Singleton {
                 disabled = !niriOutputShowsDesktop(name);
             else if (CompositorService.isHyprland)
                 disabled = getHyprlandSetting(outputs[name], name, "disabled", false);
+            else
+                disabled = isUmbrielOutputDisabled(name);
             if (!disabled)
                 enabledCount++;
         }
@@ -1522,6 +1599,24 @@ Singleton {
                 changeDescriptions.push(outputName + ": " + I18n.tr("Transform") + " → " + getTransformLabel(changes.transform));
             if (changes.vrr !== undefined)
                 changeDescriptions.push(outputName + ": " + "VRR" + " → " + (changes.vrr ? I18n.tr("Enabled") : I18n.tr("Disabled")));
+        }
+
+        for (const outputName in pendingChanges) {
+            const changes = pendingChanges[outputName].umbriel;
+            if (!changes)
+                continue;
+            if ("disabled" in changes)
+                changeDescriptions.push(outputName + ": " + I18n.tr("Disabled") + " → " + (changes.disabled ? I18n.tr("Yes") : I18n.tr("No")));
+            if ("vrr" in changes)
+                changeDescriptions.push(outputName + ": " + "VRR" + " → " + (changes.vrr || I18n.tr("Default")));
+            if ("hdr" in changes)
+                changeDescriptions.push(outputName + ": " + "HDR" + " → " + (changes.hdr || I18n.tr("Default")));
+            if ("tearing" in changes)
+                changeDescriptions.push(outputName + ": " + I18n.tr("Tearing") + " → " + (changes.tearing ? I18n.tr("Enabled") : I18n.tr("Disabled")));
+            if ("workspaces" in changes)
+                changeDescriptions.push(outputName + ": " + I18n.tr("Workspaces") + " → " + (changes.workspaces ?? I18n.tr("Default")));
+            if ("workspace_axis" in changes)
+                changeDescriptions.push(outputName + ": " + I18n.tr("Workspace direction", "Umbriel display setting, whether workspaces are stacked or side by side") + " → " + (changes.workspace_axis || I18n.tr("Default")));
         }
 
         for (const outputId in pendingNiriChanges) {
@@ -1801,6 +1896,8 @@ Singleton {
             return getHyprlandSetting(outputs[outputName], outputName, "disabled", false);
         if (CompositorService.isNiri)
             return getNiriSetting(outputs[outputName], outputName, "disabled", false) || isNiriOutputLeased(outputs[outputName], outputName);
+        if (CompositorService.isUmbriel)
+            return isUmbrielOutputDisabled(outputName);
         return false;
     }
 

@@ -138,3 +138,88 @@ test("cursor fragment writes theme, size and non-default behavior keys", () => {
     const control = Umbriel.cursorConfig({ cursorSettings: { theme: "a\tb\nc\x01\"d\\e", size: 24 } });
     assert.match(control.content, /theme = "a\\tb\\nc\\u0001\\"d\\\\e"/);
 });
+
+const Outputs = loadScript(new URL("../Common/OutputModel.js", import.meta.url));
+
+const panel = {
+    name: "DP-3",
+    make: "Microstep",
+    model: "G272QPF E2",
+    serial: "",
+    modes: [{ width: 2560, height: 1440, refresh_rate: 179960 }],
+    current_mode: 0,
+    logical: { x: -2048, y: 0, scale: 1.25, transform: "Flipped90" },
+    vrr_enabled: false,
+    umbriel: { vrr: "fullscreen", hdr: "auto", tearing: false, disabled: true }
+};
+
+test("output fragment round-trips geometry and policies, keyed by connector or identity", () => {
+    const content = Umbriel.outputsConfig({ "DP-3": panel }, "system");
+    assert.match(content, /\[output\."DP-3"\]\nenabled = false\nmode = "2560x1440@179\.960"\nposition = \[-2048, 0\]\nscale = 1\.25\ntransform = "flipped-90"\nvrr = "fullscreen"\nhdr = "auto"\ntearing = false\n/);
+    assert.match(Umbriel.outputsConfig({ "DP-3": panel }, "model"), /\[output\."Microstep G272QPF E2 Unknown"\]/);
+
+    const parsed = Umbriel.parseOutputs(content)["DP-3"];
+    assert.deepEqual(plain(parsed.umbriel), panel.umbriel);
+    assert.deepEqual(plain(parsed.logical), panel.logical);
+    assert.deepEqual(plain(parsed.modes), panel.modes);
+});
+
+test("an output without VRR or HDR choices leaves those keys to config.toml", () => {
+    const content = Umbriel.outputsConfig({ "DP-3": { ...panel, vrr_enabled: true, umbriel: {} } }, "system");
+    assert.match(content, /enabled = true/);
+    assert.doesNotMatch(content, /vrr|hdr|tearing/);
+    assert.deepEqual(plain(Umbriel.mergeOutputSettings({ vrr: "always", hdr: "on" }, { vrr: null })), { hdr: "on" });
+});
+
+test("overridden output keys are reported, with the identity section winning", () => {
+    const content = Umbriel.outputsConfig({ "DP-3": { ...panel, umbriel: {} } }, "system");
+    const live = [{ name: "DP-3", config_name: "Microstep G272QPF E2 Unknown" }];
+    const written = { enabled: true, mode: "2560x1440@179.96", position: [-2048, 0], scale: 1.25, transform: "flipped-90" };
+    assert.deepEqual(plain(Umbriel.outputsShadowed({ "DP-3": written }, content, live)), []);
+    assert.deepEqual(plain(Umbriel.outputsShadowed({
+        "DP-3": { ...written, mode: "2560x1440@144" },
+        "microstep g272qpf e2 unknown": { scale: 2 }
+    }, content, live)), ["output.DP-3.mode = \"2560x1440@144\"", "output.DP-3.scale = 2"]);
+});
+
+test("umbriel display profiles keep output policies", () => {
+    const stored = Outputs.outputNeutralConfig("DP-3", panel, null, null, "model", "umbriel");
+    assert.equal(stored.disabled, true);
+    const restored = Outputs.outputsDataFromConfigEntry({ outputs: { "Microstep G272QPF E2 Unknown": stored } }, { "DP-3": panel }, "model", "umbriel");
+    assert.deepEqual(plain(restored["Microstep G272QPF E2 Unknown"].umbriel), panel.umbriel);
+});
+
+test("an output turned off outside DMS counts as disabled until a pending toggle says otherwise", () => {
+    assert.equal(Umbriel.outputDisabled({ enabled: false }, undefined), true);
+    assert.equal(Umbriel.outputDisabled({ enabled: false }, { disabled: false }), false);
+    assert.equal(Umbriel.outputDisabled({ enabled: true }, { disabled: true }), true);
+    assert.equal(Umbriel.outputDisabled({ enabled: true }, { vrr: "always" }), false);
+});
+
+test("display keys set in config.toml are reported even when they match", () => {
+    const content = Umbriel.outputsConfig({ "DP-3": { ...panel, umbriel: {} } }, "system");
+    const config = '[output.DP-3]\nmode = "2560x1440@179.96"\nvrr = "fullscreen" # games\nworkspaces = 10\n\n[input]\nscale = 2\n';
+    assert.deepEqual(plain(Umbriel.outputsShadowed({}, content, [], config)), ["output.DP-3.mode = \"2560x1440@179.96\"", "output.DP-3.vrr = \"fullscreen\"", "output.DP-3.workspaces = 10"]);
+    const byModel = Umbriel.outputsConfig({ "DP-3": panel }, "model");
+    assert.deepEqual(plain(Umbriel.outputsShadowed({}, byModel, [], config)), []);
+});
+
+test("workspace count and axis round-trip and are reported when config.toml sets them", () => {
+    const umbriel = { workspaces: 10, workspace_axis: "horizontal" };
+    const content = Umbriel.outputsConfig({ "DP-3": { ...panel, umbriel } }, "system");
+    assert.match(content, /workspaces = 10\nworkspace_axis = "horizontal"/);
+    assert.deepEqual(plain(Umbriel.parseOutputs(content)["DP-3"].umbriel), umbriel);
+    assert.match(Umbriel.outputsConfig({ "DP-3": { ...panel, umbriel: { workspaces: "global" } } }, "system"), /workspaces = "global"/);
+    assert.deepEqual(plain(Umbriel.outputsShadowed({}, content, [], "[output.DP-3]\nworkspaces = 10\n")), ["output.DP-3.workspaces = 10"]);
+});
+
+test("named workspaces are written as a list, never empty or duplicated", () => {
+    assert.deepEqual(plain(Umbriel.addWorkspaceName(["web"], " chat ", [])), ["web", "chat"]);
+    for (const [name, taken] of [["", []], ["web", []], ["chat", ["chat"]]])
+        assert.equal(Umbriel.addWorkspaceName(["web"], name, taken), null);
+
+    const write = workspaces => Umbriel.outputsConfig({ "DP-3": { ...panel, umbriel: { workspaces } } }, "system");
+    assert.match(write(["web", "chat"]), /workspaces = \["web","chat"\]/);
+    assert.deepEqual(plain(Umbriel.parseOutputs(write(["web", "chat"]))["DP-3"].umbriel.workspaces), ["web", "chat"]);
+    assert.doesNotMatch(write([]), /workspaces/);
+});

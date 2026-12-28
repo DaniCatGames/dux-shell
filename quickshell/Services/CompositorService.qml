@@ -147,7 +147,7 @@ Singleton {
     readonly property bool supportsLayoutConfig: isNiri || isHyprland || isMango || isUmbriel
     readonly property bool supportsAnimationsConfig: isNiri || isHyprland || isMango || isUmbriel
     readonly property bool supportsCursorConfig: isNiri || isHyprland || isMango || isUmbriel
-    readonly property bool supportsDisplayConfig: isNiri || isHyprland || isMango
+    readonly property bool supportsDisplayConfig: isNiri || isHyprland || isMango || isUmbriel
     readonly property bool supportsBarAutoHideReveal: isNiri || isHyprland || isMango
     readonly property bool supportsWorkspaces: isNiri || isHyprland || isMango || isUmbriel
     // compositors where a workspace that does not exist yet is still a valid switch target

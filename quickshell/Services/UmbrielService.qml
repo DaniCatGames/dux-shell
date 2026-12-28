@@ -20,6 +20,7 @@ Singleton {
     readonly property string configDir: Paths.strip(StandardPaths.writableLocation(StandardPaths.ConfigLocation)) + "/umbriel"
     readonly property string configPath: configDir + "/config.toml"
     readonly property string dmsDir: configDir + "/dms"
+    readonly property string outputsPath: dmsDir + "/outputs.toml"
     readonly property string layoutPath: dmsDir + "/layout.toml"
     readonly property string cursorPath: dmsDir + "/cursor.toml"
     readonly property string animationsPath: dmsDir + "/animations.toml"
@@ -58,9 +59,13 @@ Singleton {
     ].join("\n")
 
     property bool active: false
+    property var outputsShadowed: []
     property var layoutShadowed: []
     property var cursorShadowed: []
     property var animationsShadowed: []
+    property bool outputsWriteFailed: false
+    property bool outputsWanted: false
+    property var _outputsCallbacks: []
     property bool layoutWriteFailed: false
     property bool cursorWriteFailed: false
     property bool animationsWriteFailed: false
@@ -121,6 +126,8 @@ Singleton {
         shadowRefreshTimer.stop();
         shadowConfirmTimer.stop();
         _shadowRevision++;
+        outputsWriteFailed = false;
+        outputsShadowed = [];
         layoutWriteFailed = false;
         cursorWriteFailed = false;
         animationsWriteFailed = false;
@@ -148,6 +155,11 @@ Singleton {
     onAnimationsWantedChanged: {
         if (animationsWanted)
             _checkAnimationsShadow(_shadowRevision, true);
+    }
+
+    onOutputsWantedChanged: {
+        if (outputsWanted)
+            _checkOutputsShadow(_shadowRevision, true);
     }
 
     // Reset store for the option rows; keys are Umbriel config paths.
@@ -539,6 +551,16 @@ Singleton {
         writeFragment("animations", animationsPath, CompositorAnimations.generate("umbriel", SettingsData));
     }
 
+    function generateOutputsConfig(outputsData, callback) {
+        if (!CompositorService.isUmbriel || !SettingsData._hasLoaded) {
+            callback(false);
+            return;
+        }
+        _outputsCallbacks.push(callback);
+        delete _fragmentLastContent.outputs;
+        writeFragment("outputs", outputsPath, UmbrielConfig.outputsConfig(outputsData, SettingsData.displayNameMode));
+    }
+
     function writeFragment(kind, path, content) {
         if (_fragmentLastContent[kind] === content)
             return;
@@ -579,7 +601,7 @@ Singleton {
         if (failed) {
             delete _fragmentLastContent[kind];
             const detail = String(output || "").trim() || I18n.tr("Check that Umbriel accepts the generated config", "warning toast when a generated Umbriel config could not be written");
-            ToastService.showWarning(I18n.tr("Could not update the generated %1 config", "warning toast when a generated Umbriel config could not be written, %1 is layout or cursor").arg(kind === "layout" ? I18n.tr("Layout") : kind === "cursor" ? I18n.tr("Cursor") : I18n.tr("Animations")), detail, "", "umbriel-config");
+            ToastService.showWarning(I18n.tr("Could not update the generated %1 config", "warning toast when a generated Umbriel config could not be written, %1 is layout or cursor").arg(kind === "outputs" ? I18n.tr("Displays") : kind === "layout" ? I18n.tr("Layout") : kind === "cursor" ? I18n.tr("Cursor") : I18n.tr("Animations")), detail, "", "umbriel-config");
             root[kind + "WriteFailed"] = true;
             root[kind + "Shadowed"] = [];
             _shadowRevision++;
@@ -595,6 +617,8 @@ Singleton {
             return;
         }
         delete _fragmentWriting[kind];
+        if (kind === "outputs")
+            _outputsCallbacks.splice(0).forEach(callback => callback(!failed));
         if (Object.keys(_fragmentWriting).length === 0)
             shadowRefreshTimer.restart();
     }
@@ -603,6 +627,7 @@ Singleton {
         if (!CompositorService.isUmbriel || !active || !SettingsData._hasLoaded) {
             shadowConfirmTimer.stop();
             _shadowRevision++;
+            outputsShadowed = [];
             layoutShadowed = [];
             cursorShadowed = [];
             return;
@@ -618,6 +643,7 @@ Singleton {
         if (!cursorWriteFailed)
             _checkShadowGroup("cursor", "cursor.toml", cursor.expected, revision, confirmed === true);
         _checkAnimationsShadow(revision, confirmed === true);
+        _checkOutputsShadow(revision, confirmed === true);
     }
 
     function _withOptionSchema(callback) {
@@ -662,6 +688,29 @@ Singleton {
             }
             lockedOptions = locked;
         }, 0);
+    }
+
+    function _checkOutputsShadow(revision, confirmed) {
+        if (!outputsWanted || outputsWriteFailed || !CompositorService.isUmbriel)
+            return;
+        const read = (command, then) => Proc.runCommand(null, command, (text, exitCode) => {
+            if (exitCode === 0 && revision === _shadowRevision)
+                then(text);
+        }, 0);
+        read(["cat", outputsPath], fragment => read(["cat", configPath], mainConfig => read(["umbriel", "config", "get", "output"], active => {
+            let entries = [];
+            try {
+                entries = UmbrielConfig.outputsShadowed(JSON.parse(active), fragment, outputs, mainConfig);
+            } catch (e) {
+                log.warn("Could not read the active Umbriel outputs:", e);
+                return;
+            }
+            if (entries.length > 0 && !confirmed) {
+                shadowConfirmTimer.restart();
+                return;
+            }
+            outputsShadowed = entries;
+        })));
     }
 
     function _checkAnimationsShadow(revision, confirmed) {

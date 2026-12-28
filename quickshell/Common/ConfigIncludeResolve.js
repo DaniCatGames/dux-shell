@@ -476,7 +476,8 @@ const includeTable = {
     outputs: {
         niri: [kdlInclude("outputs")],
         hyprland: [luaInclude("outputs")],
-        mango: [confInclude("outputs")]
+        mango: [confInclude("outputs")],
+        umbriel: [umbrielInclude("outputs")]
     },
     layout: {
         niri: [kdlInclude("layout")],

@@ -31,6 +31,10 @@ function niriTransform(name) {
     return index < 0 ? "normal" : NIRI_TRANSFORMS[index];
 }
 
+function transformFromNiri(value) {
+    return TRANSFORM_NAMES[NIRI_TRANSFORMS.indexOf(value)] ?? "Normal";
+}
+
 function isRotated(name) {
     return ["90", "270", "Flipped90", "Flipped270"].includes(name);
 }
@@ -108,6 +112,7 @@ function modelIdentifier(output) {
 function modelProfileKey(output, compositor) {
     switch (compositor) {
     case "niri":
+    case "umbriel":
         return niriModelName(output);
     case "hyprland":
         return [output.make, output.model, output.serial].filter(p => p).join(" ");
@@ -742,6 +747,13 @@ function outputNeutralConfig(outputName, outputData, niriSettings, hyprlandSetti
             cfg.disabled = true;
         }
         return cfg;
+    case "umbriel":
+        cfg.umbriel = Object.assign({}, outputData.umbriel);
+        if (cfg.umbriel.disabled) {
+            delete cfg.umbriel.disabled;
+            cfg.disabled = true;
+        }
+        return cfg;
     default:
         return cfg;
     }
@@ -804,6 +816,10 @@ function outputsDataFromConfigEntry(configEntry, outputs, displayNameMode, compo
         };
         if (cfg.hyprland?.mirror)
             entry.mirror = cfg.hyprland.mirror;
+        if (compositor === "umbriel")
+            entry.umbriel = Object.assign({}, cfg.umbriel, cfg.disabled ? {
+                "disabled": true
+            } : {});
         if (liveOutput?.hardware)
             entry.hardware = liveOutput.hardware;
         result[outputId] = entry;
