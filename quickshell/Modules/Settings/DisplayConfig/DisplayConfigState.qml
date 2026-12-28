@@ -1090,12 +1090,26 @@ Singleton {
             MangoService.generateOutputsConfig(outputsData, finish);
             break;
         case "umbriel":
-            UmbrielService.generateOutputsConfig(withUmbrielSettings(outputsData), success => {
-                if (success)
+            {
+                const umbrielOutputs = withUmbrielSettings(outputsData);
+                const liveOutputs = outputs;
+                const wlrData = UmbrielConfig.wlrOutputsData(umbrielOutputs, umbrielLiveOutputName, liveOutputs);
+                UmbrielService.generateOutputsConfig(umbrielOutputs, success => {
+                    if (!success) {
+                        finish(false);
+                        return;
+                    }
                     reloadSavedOutputs();
-                finish(success);
-            });
-            break;
+                    // Umbriel only loads the file once Setup has included it
+                    withUmbrielInclude(included => {
+                        if (included)
+                            finish(true);
+                        else
+                            WlrOutputService.applyOutputsConfig(wlrData, liveOutputs, finish);
+                    });
+                });
+                break;
+            }
         default:
             {
                 if (_cancelOutputWrite)
@@ -1211,39 +1225,32 @@ Singleton {
         return null;
     }
 
-    // A disabled wlr head reports no current mode, scale 0 and position 0,0 —
-    // overlay the last written config so rewrites don't discard real settings.
-    function overlaySavedDisabledOutput(entry, outputName) {
-        const saved = findSavedParsedOutput(outputName);
-        if (!saved)
-            return;
-
-        const savedMode = saved.modes?.[saved.current_mode ?? 0];
-        if (savedMode && !entry.configured_mode)
-            entry.configured_mode = savedMode.width + "x" + savedMode.height + "@" + (savedMode.refresh_rate / 1000).toFixed(3);
-        if (saved.vrr_enabled !== undefined)
-            entry.vrr_enabled = saved.vrr_enabled;
-        if (!saved.logical || !entry.logical)
-            return;
-
-        entry.logical.x = saved.logical.x;
-        entry.logical.y = saved.logical.y;
-        entry.logical.scale = saved.logical.scale;
-        entry.logical.transform = saved.logical.transform;
+    // Profiles and saved sections may be keyed by monitor identity instead of connector.
+    function umbrielLiveOutputName(outputId) {
+        if (outputs[outputId])
+            return outputId;
+        return OutputModel.liveOutputForKey(outputId, outputs, "model", "umbriel")?.name ?? "";
     }
 
-    // Umbriel's VRR, HDR and tearing are policies the live output state cannot report, so they come from our own fragment.
     function withUmbrielSettings(outputsData) {
-        const result = JSON.parse(JSON.stringify(outputsData));
-        const single = Object.keys(outputs).length <= 1;
-        for (const name in result) {
-            const entry = result[name];
-            if (!entry.umbriel)
-                entry.umbriel = Object.assign({}, findSavedParsedOutput(name)?.umbriel);
-            if (single)
-                delete entry.umbriel.disabled;
+        const connected = Object.keys(outputs);
+        const sole = connected.length === 1 ? connected[0] : "";
+        return UmbrielConfig.withSavedSettings(outputsData, id => findSavedParsedOutput(umbrielLiveOutputName(id) || id), id => sole !== "" && umbrielLiveOutputName(id) === sole);
+    }
+
+    // The cached status can predate the startup check or a hand-edited config.toml, so a miss is checked again.
+    function withUmbrielInclude(callback) {
+        if (include.included || include.fixing) {
+            callback(true);
+            return;
         }
-        return result;
+        Proc.runCommand(null, [Proc.dmsBin, "config", "resolve-include", ...ConfigIncludeResolve.resolveIncludeArgs("outputs", "umbriel")], (output, exitCode) => {
+            let included = false;
+            try {
+                included = exitCode === 0 && JSON.parse(output.trim()).included === true;
+            } catch (e) {}
+            callback(included);
+        }, 0);
     }
 
     function getUmbrielSetting(outputName, key) {
@@ -1273,8 +1280,10 @@ Singleton {
             const value = getUmbrielSetting(output, "workspaces");
             return Array.isArray(value) ? value : [];
         };
+        // Sections of disconnected outputs are written too, so their names count as taken.
+        const others = Object.keys(Object.assign({}, savedOutputs, outputs)).filter(other => other !== outputName);
         // QV4 has no Array.prototype.flatMap.
-        const taken = Object.keys(outputs).filter(other => other !== outputName).reduce((all, other) => all.concat(namesOf(other)), []);
+        const taken = others.reduce((all, other) => all.concat(namesOf(other)), []);
         const names = UmbrielConfig.addWorkspaceName(namesOf(outputName), name, taken);
         if (names)
             setUmbrielSetting(outputName, "workspaces", names);
@@ -1292,7 +1301,7 @@ Singleton {
         for (const outputName in outputs) {
             const entry = JSON.parse(JSON.stringify(outputs[outputName]));
             if (entry.enabled === false)
-                overlaySavedDisabledOutput(entry, outputName);
+                OutputModel.overlaySavedOutput(entry, findSavedParsedOutput(outputName));
             result[outputName] = entry;
         }
 
@@ -1324,8 +1333,10 @@ Singleton {
                 result[outputName].mirror = changes.mirror;
         }
         if (CompositorService.isUmbriel) {
-            for (const outputName in outputs)
+            for (const outputName in outputs) {
+                result[outputName].enabled = !isUmbrielOutputDisabled(outputName);
                 result[outputName].umbriel = UmbrielConfig.mergeOutputSettings(findSavedParsedOutput(outputName)?.umbriel, pendingChanges[outputName]?.umbriel);
+            }
         }
         return normalizeOutputPositions(result);
     }
@@ -1465,16 +1476,7 @@ Singleton {
     function initOriginalOutputs() {
         if (originalOutputs)
             return;
-        const snapshot = JSON.parse(JSON.stringify(outputs));
-        if (!CompositorService.isUmbriel) {
-            originalOutputs = snapshot;
-            return;
-        }
-        for (const name in snapshot) {
-            if (snapshot[name].enabled === false)
-                overlaySavedDisabledOutput(snapshot[name], name);
-        }
-        originalOutputs = withUmbrielSettings(snapshot);
+        originalOutputs = CompositorService.isUmbriel ? withUmbrielSettings(outputs) : JSON.parse(JSON.stringify(outputs));
     }
 
     function setPendingChange(outputName, key, value) {
@@ -1662,6 +1664,23 @@ Singleton {
             return;
         }
 
+        // Only the included file can carry VRR, HDR, tearing and workspaces
+        if (CompositorService.isUmbriel && Object.values(pendingChanges).some(c => Object.keys(c.umbriel ?? {}).some(key => key !== "disabled"))) {
+            validatingConfig = true;
+            withUmbrielInclude(included => {
+                validatingConfig = false;
+                if (included) {
+                    writePendingOutputs(changeDescriptions);
+                    return;
+                }
+                ToastService.showWarning(I18n.tr("First Time Setup"), I18n.tr("Click 'Setup' to create %1 and add include to your compositor config.").arg(include.fragmentLabel), "", "display-config");
+            });
+            return;
+        }
+        writePendingOutputs(changeDescriptions);
+    }
+
+    function writePendingOutputs(changeDescriptions) {
         const mergedOutputs = buildOutputsWithPendingChanges();
         if (CompositorService.isHyprland || CompositorService.isMango) {
             changesApplied(changeDescriptions);

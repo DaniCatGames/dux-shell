@@ -816,15 +816,39 @@ function outputsDataFromConfigEntry(configEntry, outputs, displayNameMode, compo
         };
         if (cfg.hyprland?.mirror)
             entry.mirror = cfg.hyprland.mirror;
-        if (compositor === "umbriel")
-            entry.umbriel = Object.assign({}, cfg.umbriel, cfg.disabled ? {
-                "disabled": true
-            } : {});
+        if (compositor === "umbriel") {
+            entry.disabled = cfg.disabled === true;
+            // Profiles made under another compositor have no umbriel block; leaving it unset keeps the saved settings.
+            if (cfg.umbriel)
+                entry.umbriel = Object.assign({}, cfg.umbriel, cfg.disabled ? {
+                    "disabled": true
+                } : {});
+        }
         if (liveOutput?.hardware)
             entry.hardware = liveOutput.hardware;
         result[outputId] = entry;
     }
     return result;
+}
+
+// A disabled wlr head reports no current mode, scale 0 and position 0,0 —
+// overlay the last written config so rewrites don't discard real settings.
+function overlaySavedOutput(entry, saved) {
+    if (!saved)
+        return;
+
+    const savedMode = saved.modes?.[saved.current_mode ?? 0];
+    if (savedMode && !entry.configured_mode)
+        entry.configured_mode = formatMode(savedMode);
+    if (saved.vrr_enabled !== undefined)
+        entry.vrr_enabled = saved.vrr_enabled;
+    if (!saved.logical || !entry.logical)
+        return;
+
+    entry.logical.x = saved.logical.x;
+    entry.logical.y = saved.logical.y;
+    entry.logical.scale = saved.logical.scale;
+    entry.logical.transform = saved.logical.transform;
 }
 
 function configFingerprint(configEntry) {

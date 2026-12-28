@@ -318,6 +318,46 @@ function mergeOutputSettings(saved, pending) {
     return merged;
 }
 
+// VRR, HDR and tearing are policies the live output state cannot report, so they come from our own fragment.
+function withSavedSettings(outputsData, savedFor, isSoleOutput) {
+    var result = JSON.parse(JSON.stringify(outputsData));
+    for (var name in result) {
+        var entry = result[name];
+        if (!entry.umbriel) {
+            var saved = savedFor(name);
+            entry.umbriel = Object.assign({}, saved?.umbriel);
+            if (entry.disabled !== undefined)
+                entry.umbriel.disabled = entry.disabled;
+            if (entry.enabled === false)
+                OutputModel.overlaySavedOutput(entry, saved);
+        }
+        // Never disable the only connected output
+        if (isSoleOutput(name))
+            delete entry.umbriel.disabled;
+    }
+    return result;
+}
+
+// Entries for WlrOutputService, which matches heads by connector and turns off any without a current mode.
+function wlrOutputsData(outputsData, liveNameFor, liveOutputs) {
+    var result = {};
+    for (var id in outputsData) {
+        var name = liveNameFor(id);
+        if (!name)
+            continue;
+        var entry = Object.assign({}, outputsData[id]);
+        // Live entries know whether the output is on; the saved flag may never have been loaded by Umbriel.
+        var off = entry.enabled !== undefined ? entry.enabled === false : entry.umbriel?.disabled === true;
+        var modes = entry.modes || [];
+        if (off)
+            entry.current_mode = -1;
+        else if (!modes[entry.current_mode])
+            entry.current_mode = [modes.findIndex(m => OutputModel.formatMode(m) === entry.configured_mode), liveOutputs[name].current_mode, modes.findIndex(m => m.preferred), 0].find(i => modes[i]) ?? -1;
+        result[name] = entry;
+    }
+    return result;
+}
+
 // Only a pending toggle beats the live state: config.toml or output-disable can turn an output off behind our fragment.
 function outputDisabled(live, pending) {
     if (pending && ("disabled" in pending))

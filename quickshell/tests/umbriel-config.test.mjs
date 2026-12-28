@@ -189,6 +189,37 @@ test("umbriel display profiles keep output policies", () => {
     assert.deepEqual(plain(restored["Microstep G272QPF E2 Unknown"].umbriel), panel.umbriel);
 });
 
+test("a profile without an umbriel block keeps the saved policies but decides whether the output is on", () => {
+    const { umbriel, ...cfg } = Outputs.outputNeutralConfig("DP-3", panel, null, null, "system", "umbriel");
+    const restore = disabled => {
+        const data = Outputs.outputsDataFromConfigEntry({ outputs: { "DP-3": { ...cfg, disabled } } }, { "DP-3": panel }, "system", "umbriel");
+        return plain(Umbriel.withSavedSettings(data, () => panel, () => false))["DP-3"].umbriel;
+    };
+    assert.deepEqual(restore(true), panel.umbriel);
+    assert.deepEqual(restore(false), { ...panel.umbriel, disabled: false });
+});
+
+test("rewriting live state keeps a disabled output's saved geometry and flag", () => {
+    const off = { ...panel, enabled: false, umbriel: undefined, current_mode: -1, logical: { x: 0, y: 0, scale: 1, transform: "Normal" } };
+    const unplugged = { ...panel, name: "HDMI-A-1" };
+    const saved = { "DP-3": panel };
+    const result = Umbriel.withSavedSettings({ "DP-3": off, "HDMI-A-1": unplugged }, name => saved[name], () => false);
+    assert.match(Umbriel.outputsConfig(result, "system"), /\[output\."DP-3"\]\nenabled = false\nmode = "2560x1440@179\.960"\nposition = \[-2048, 0\]\nscale = 1\.25/);
+
+    const sole = plain(Umbriel.withSavedSettings({ "DP-3": panel, "HDMI-A-1": unplugged }, name => saved[name], name => name === "DP-3"));
+    assert.deepEqual([sole["DP-3"].umbriel.disabled, sole["HDMI-A-1"].umbriel.disabled], [undefined, true]);
+});
+
+test("outputs applied live are keyed by connector and only turned off on purpose", () => {
+    const id = "Microstep G272QPF E2 Unknown";
+    const mode = (entry, key = id) => plain(Umbriel.wlrOutputsData({ [key]: { ...panel, ...entry } }, name => name === id ? "DP-3" : "", { "DP-3": panel }))["DP-3"]?.current_mode;
+    assert.equal(mode({}), -1);
+    assert.equal(mode({ enabled: true }), 0, "a saved flag Umbriel never loaded must not turn a live output off");
+    assert.equal(mode({ enabled: false }), -1);
+    assert.equal(mode({ umbriel: {}, current_mode: -1, configured_mode: "1x1@1.000" }), 0, "an unknown profile mode must not turn the output off");
+    assert.equal(mode({}, "unplugged"), undefined);
+});
+
 test("an output turned off outside DMS counts as disabled until a pending toggle says otherwise", () => {
     assert.equal(Umbriel.outputDisabled({ enabled: false }, undefined), true);
     assert.equal(Umbriel.outputDisabled({ enabled: false }, { disabled: false }), false);
