@@ -52,7 +52,7 @@ SettingsCard {
 
         enabled: !root.isDisabled
         settingKey: "displayUmbrielHdr"
-        text: "HDR"
+        text: I18n.tr("HDR", "high dynamic range abbreviation, display setting name")
         options: labels
         currentValue: labels[Math.max(0, values.indexOf(DisplayConfigState.getUmbrielSetting(root.outputName, "hdr")))]
         onValueChanged: value => DisplayConfigState.setUmbrielSetting(root.outputName, "hdr", values[labels.indexOf(value)])
@@ -61,7 +61,7 @@ SettingsCard {
     SettingsToggleRow {
         enabled: !root.isDisabled
         settingKey: "displayUmbrielTearing"
-        text: I18n.tr("Tearing")
+        text: I18n.tr("Tearing", "display setting, allows screen tearing for lower latency")
         checked: DisplayConfigState.getUmbrielSetting(root.outputName, "tearing") === true
         onToggled: checked => DisplayConfigState.setUmbrielSetting(root.outputName, "tearing", checked)
     }

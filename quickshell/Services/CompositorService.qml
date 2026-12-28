@@ -918,6 +918,11 @@ Singleton {
         return names;
     }
 
+    function refreshSpecialWorkspaceNames() {
+        if (isUmbriel)
+            UmbrielService.refreshScratchpads();
+    }
+
     function hyprlandAddressFor(window) {
         return isHyprland ? (_hyprlandToplevelFor(window)?.address ?? "") : "";
     }
@@ -931,10 +936,8 @@ Singleton {
     function toggleSpecialWorkspace(name) {
         if (isNiri)
             return _niriTogglePad(WorkspaceModel.niriScratchpadWorkspaceName(name));
-        if (isUmbriel) {
-            UmbrielService.toggleScratchpad(name);
-            return "";
-        }
+        if (isUmbriel)
+            return UmbrielService.toggleScratchpad(name) ? "" : "failed";
         if (!isHyprland)
             return "";
         const bare = _scratchpadName(name);

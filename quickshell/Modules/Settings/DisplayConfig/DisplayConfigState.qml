@@ -741,6 +741,9 @@ Singleton {
         const updated = JSON.parse(JSON.stringify(savedOutputs));
         delete updated[outputName];
         savedOutputs = updated;
+        const parsed = Object.assign({}, savedParsedOutputs);
+        delete parsed[outputName];
+        savedParsedOutputs = parsed;
 
         const mergedOutputs = {};
         for (const name in outputs)
@@ -1094,7 +1097,8 @@ Singleton {
                 const umbrielOutputs = withUmbrielSettings(outputsData);
                 const liveOutputs = outputs;
                 const wlrData = UmbrielConfig.wlrOutputsData(umbrielOutputs, umbrielLiveOutputName, liveOutputs);
-                UmbrielService.generateOutputsConfig(umbrielOutputs, success => {
+                const liveNamesFor = id => OutputModel.liveOutputsForKey(id, liveOutputs, "model", "umbriel").map(output => output.name);
+                UmbrielService.generateOutputsConfig(UmbrielConfig.keepSavedSections(umbrielOutputs, savedParsedOutputs, liveNamesFor), success => {
                     if (!success) {
                         finish(false);
                         return;
@@ -1335,7 +1339,7 @@ Singleton {
         if (CompositorService.isUmbriel) {
             for (const outputName in outputs) {
                 result[outputName].enabled = !isUmbrielOutputDisabled(outputName);
-                result[outputName].umbriel = UmbrielConfig.mergeOutputSettings(findSavedParsedOutput(outputName)?.umbriel, pendingChanges[outputName]?.umbriel);
+                result[outputName].umbriel = UmbrielConfig.mergeOutputSettings(findSavedParsedOutput(outputName)?.umbriel, pendingChanges[outputName]?.umbriel, outputs[outputName]);
             }
         }
         return normalizeOutputPositions(result);
@@ -1582,6 +1586,11 @@ Singleton {
             include.showReadOnlyWarning();
             return;
         }
+        const unnamed = Object.keys(pendingChanges).find(name => pendingChanges[name].umbriel?.workspaces?.length === 0);
+        if (unnamed) {
+            ToastService.showWarning(unnamed + ": " + I18n.tr("Workspaces"), I18n.tr("Add at least one name", "Umbriel named workspaces list, shown while it is empty"), "", "display-config");
+            return;
+        }
         const changeDescriptions = [];
 
         if (formatChanged) {
@@ -1600,7 +1609,7 @@ Singleton {
             if (changes.transform)
                 changeDescriptions.push(outputName + ": " + I18n.tr("Transform") + " → " + getTransformLabel(changes.transform));
             if (changes.vrr !== undefined)
-                changeDescriptions.push(outputName + ": " + "VRR" + " → " + (changes.vrr ? I18n.tr("Enabled") : I18n.tr("Disabled")));
+                changeDescriptions.push(outputName + ": " + I18n.tr("VRR", "variable refresh rate abbreviation, display setting name in the list of changes to confirm") + " → " + (changes.vrr ? I18n.tr("Enabled") : I18n.tr("Disabled")));
         }
 
         for (const outputName in pendingChanges) {
@@ -1610,11 +1619,11 @@ Singleton {
             if ("disabled" in changes)
                 changeDescriptions.push(outputName + ": " + I18n.tr("Disabled") + " → " + (changes.disabled ? I18n.tr("Yes") : I18n.tr("No")));
             if ("vrr" in changes)
-                changeDescriptions.push(outputName + ": " + "VRR" + " → " + (changes.vrr || I18n.tr("Default")));
+                changeDescriptions.push(outputName + ": " + I18n.tr("VRR", "variable refresh rate abbreviation, display setting name in the list of changes to confirm") + " → " + (changes.vrr || I18n.tr("Default")));
             if ("hdr" in changes)
-                changeDescriptions.push(outputName + ": " + "HDR" + " → " + (changes.hdr || I18n.tr("Default")));
+                changeDescriptions.push(outputName + ": " + I18n.tr("HDR", "high dynamic range abbreviation, display setting name") + " → " + (changes.hdr || I18n.tr("Default")));
             if ("tearing" in changes)
-                changeDescriptions.push(outputName + ": " + I18n.tr("Tearing") + " → " + (changes.tearing ? I18n.tr("Enabled") : I18n.tr("Disabled")));
+                changeDescriptions.push(outputName + ": " + I18n.tr("Tearing", "display setting, allows screen tearing for lower latency") + " → " + (changes.tearing ? I18n.tr("Enabled") : I18n.tr("Disabled")));
             if ("workspaces" in changes)
                 changeDescriptions.push(outputName + ": " + I18n.tr("Workspaces") + " → " + (changes.workspaces ?? I18n.tr("Default")));
             if ("workspace_axis" in changes)
@@ -1654,7 +1663,7 @@ Singleton {
             if (changes.supportsWideColor !== undefined)
                 changeDescriptions.push(outputId + ": " + I18n.tr("Force Wide Color") + " → " + (changes.supportsWideColor ? I18n.tr("Yes") : I18n.tr("No")));
             if (changes.vrr !== undefined)
-                changeDescriptions.push(outputId + ": " + "VRR" + " → " + hyprlandVrrLabel(changes.vrr));
+                changeDescriptions.push(outputId + ": " + I18n.tr("VRR", "variable refresh rate abbreviation, display setting name in the list of changes to confirm") + " → " + hyprlandVrrLabel(changes.vrr));
             if (changes.sdrEotf !== undefined)
                 changeDescriptions.push(outputId + ": " + I18n.tr("SDR transfer function") + " → " + (changes.sdrEotf || I18n.tr("Default")));
         }

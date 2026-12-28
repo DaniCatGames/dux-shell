@@ -193,10 +193,10 @@ function layoutConfig(settings, windowRadius, barSpacing, optionSchema) {
     var options = {};
     if (values.manageGaps)
         options["layout.gap"] = values.gaps;
-    Object.assign(options, touchedOptions(settings?.umbrielOptions, optionSchema));
-    options["appearance.border_width"] = values.borderSize;
-    options["appearance.corner_radius"] = values.radius;
     Object.assign(expected, options);
+    Object.assign(options, touchedOptions(settings?.umbrielOptions, optionSchema));
+    options["appearance.border_width"] = expected["appearance.border_width"] = values.borderSize;
+    options["appearance.corner_radius"] = expected["appearance.corner_radius"] = values.radius;
     blocks = blocks.concat(tableBlocks(options));
 
     if (values.blurRadius !== null) {
@@ -309,8 +309,11 @@ function expectedText(value) {
     return JSON.stringify(value);
 }
 
-function mergeOutputSettings(saved, pending) {
+function mergeOutputSettings(saved, pending, live) {
     var merged = Object.assign({}, saved, pending);
+    // The saved flag may never have been loaded by Umbriel, so it must not turn off an output that is on.
+    if (!outputDisabled(live, pending))
+        delete merged.disabled;
     for (var key in merged) {
         if (merged[key] === null)
             delete merged[key];
@@ -328,12 +331,46 @@ function withSavedSettings(outputsData, savedFor, isSoleOutput) {
             entry.umbriel = Object.assign({}, saved?.umbriel);
             if (entry.disabled !== undefined)
                 entry.umbriel.disabled = entry.disabled;
+            else if (entry.enabled === true)
+                delete entry.umbriel.disabled;
             if (entry.enabled === false)
                 OutputModel.overlaySavedOutput(entry, saved);
         }
         // Never disable the only connected output
         if (isSoleOutput(name))
             delete entry.umbriel.disabled;
+    }
+    return result;
+}
+
+// Our fragment is the only store for these settings, so sections the new layout does not mention are carried over.
+function keepSavedSections(outputsData, saved, liveNamesFor) {
+    var result = Object.assign({}, outputsData);
+    var covered = [];
+    var usedNames = [];
+    for (var id in outputsData) {
+        covered = covered.concat(liveNamesFor(id));
+        var names = outputsData[id].umbriel?.workspaces;
+        if (Array.isArray(names))
+            usedNames = usedNames.concat(names);
+    }
+    for (var name in saved) {
+        var live = liveNamesFor(name);
+        if (name in outputsData || live.some(n => covered.includes(n)))
+            continue;
+        var entry = JSON.parse(JSON.stringify(saved[name]));
+        if (live.length > 0) {
+            // Connected but not part of the layout: keep it on, and let Umbriel place it clear of the others.
+            delete entry.umbriel.disabled;
+            delete entry.logical.x;
+            delete entry.logical.y;
+        }
+        // Umbriel rejects the whole file when two outputs share a workspace name.
+        if (Array.isArray(entry.umbriel.workspaces)) {
+            entry.umbriel.workspaces = entry.umbriel.workspaces.filter(n => !usedNames.includes(n));
+            usedNames = usedNames.concat(entry.umbriel.workspaces);
+        }
+        result[name] = entry;
     }
     return result;
 }
@@ -384,7 +421,8 @@ function outputsConfig(outputsData, displayNameMode) {
         if (mode)
             lines.push("mode = " + tomlString(mode));
         if (output.logical) {
-            lines.push("position = [" + Math.round(output.logical.x ?? 0) + ", " + Math.round(output.logical.y ?? 0) + "]");
+            if (output.logical.x !== undefined)
+                lines.push("position = [" + Math.round(output.logical.x ?? 0) + ", " + Math.round(output.logical.y ?? 0) + "]");
             lines.push("scale = " + parseFloat(Number(output.logical.scale || 1).toFixed(6)));
             lines.push("transform = " + tomlString(OutputModel.niriTransform(output.logical.transform)));
         }
@@ -494,12 +532,15 @@ function outputsShadowed(effective, content, liveOutputs, mainConfig) {
         var identity = (liveOutputs || []).find(output => output.name === name)?.config_name;
         var names = identity ? [identity, name] : [name];
         for (var field of OUTPUT_FIELDS) {
+            var value = names.map(n => lookup(effective, n)?.[field]).find(v => v !== undefined);
             var owner = names.find(n => lookup(handWritten, n)?.[field] !== undefined);
             if (owner !== undefined) {
-                shadowed.push("output." + owner + "." + field + " = " + lookup(handWritten, owner)[field]);
+                var text = lookup(handWritten, owner)[field];
+                if (text.startsWith("[") && !text.endsWith("]"))
+                    text = value === undefined ? "" : JSON.stringify(value);
+                shadowed.push("output." + owner + "." + field + (text ? " = " + text : ""));
                 continue;
             }
-            var value = names.map(n => lookup(effective, n)?.[field]).find(v => v !== undefined);
             if (value !== undefined && tables[name][field] !== undefined && !sameOutputValue(value, tables[name][field]))
                 shadowed.push("output." + name + "." + field + " = " + JSON.stringify(value));
         }

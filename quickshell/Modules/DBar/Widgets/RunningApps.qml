@@ -527,6 +527,7 @@ BasePill {
 
     function openContextMenu(toplevelObject, item) {
         tooltip.suppress();
+        CompositorService.refreshSpecialWorkspaceNames();
         windowContextMenu.currentWindow = toplevelObject ?? null;
         windowContextMenu.openFromBar(item ? root.menuAnchorFor(item) : root.contextMenuAnchor());
     }

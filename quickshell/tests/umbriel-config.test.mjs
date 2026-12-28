@@ -55,7 +55,7 @@ test("layout fragment writes only the options the user touched", () => {
         umbrielOptions: { "layout.mode": "master", "layout.master.default_width_fraction": 0.6, "input.tiled_edge_resize": false, "workspaces.back_and_forth": true, "appearance.tab_bar.style": "removed" }
     }, 10, 6, schema);
     assert.ok(content.includes('[layout]\ngap = 8\nmode = "master"\n\n[layout.master]\ndefault_width_fraction = 0.6\n\n[input]\ntiled_edge_resize = false\n\n[appearance]'), content);
-    assert.equal(expected["layout.mode"], "master");
+    assert.deepEqual(Object.keys(expected), ["layout.gap", "appearance.border_width", "appearance.corner_radius", "appearance.blur.radius"], "every expected key starts a process on each check");
     assert.doesNotMatch(content, /back_and_forth|removed/, "an option or value this Umbriel lacks would get the file rejected");
 });
 
@@ -210,6 +210,33 @@ test("rewriting live state keeps a disabled output's saved geometry and flag", (
     assert.deepEqual([sole["DP-3"].umbriel.disabled, sole["HDMI-A-1"].umbriel.disabled], [undefined, true]);
 });
 
+test("a saved off flag Umbriel never loaded does not turn off an output that is on", () => {
+    const setup = Umbriel.withSavedSettings({ "DP-3": { ...panel, enabled: true, umbriel: undefined } }, () => panel, () => false);
+    assert.match(Umbriel.outputsConfig(setup, "system"), /enabled = true[^]*vrr = "fullscreen"/);
+
+    const merge = (pending, enabled) => Umbriel.mergeOutputSettings(panel.umbriel, pending, { enabled }).disabled;
+    assert.equal(merge({ vrr: "always" }, true), undefined);
+    assert.equal(merge({ disabled: true }, true), true);
+    assert.equal(merge(undefined, false), true);
+});
+
+test("a layout that leaves an output out keeps its saved section", () => {
+    const saved = {
+        "DP-1": { ...panel, name: "DP-1", umbriel: { vrr: "always", disabled: true, workspaces: ["web", "mail"] } },
+        "HDMI-A-1": { ...panel, name: "HDMI-A-1", umbriel: { hdr: "on", disabled: true } },
+        "Microstep G272QPF E2 Unknown": panel
+    };
+    const live = id => id === "HDMI-A-1" ? [id] : id === "DP-3" || id.startsWith("Microstep") ? ["DP-3"] : [];
+    const data = { "DP-3": { ...panel, umbriel: { workspaces: ["web"] } } };
+    const kept = Umbriel.keepSavedSections(data, saved, live);
+    assert.deepEqual(Object.keys(kept), ["DP-3", "DP-1", "HDMI-A-1"], "one monitor must not get both a connector and an identity section");
+    assert.deepEqual(plain(kept["DP-1"].umbriel), { vrr: "always", disabled: true, workspaces: ["mail"] });
+    assert.deepEqual(plain(kept["HDMI-A-1"].umbriel), { hdr: "on" }, "a connected output must not go dark");
+    const content = Umbriel.outputsConfig(kept, "system");
+    assert.equal(content.match(/^position = /gm).length, 2, "a connected output left out of the layout is placed by Umbriel");
+    assert.equal(saved["DP-1"].umbriel.workspaces.length, 2);
+});
+
 test("outputs applied live are keyed by connector and only turned off on purpose", () => {
     const id = "Microstep G272QPF E2 Unknown";
     const mode = (entry, key = id) => plain(Umbriel.wlrOutputsData({ [key]: { ...panel, ...entry } }, name => name === id ? "DP-3" : "", { "DP-3": panel }))["DP-3"]?.current_mode;
@@ -231,6 +258,9 @@ test("display keys set in config.toml are reported even when they match", () => 
     const content = Umbriel.outputsConfig({ "DP-3": { ...panel, umbriel: {} } }, "system");
     const config = '[output.DP-3]\nmode = "2560x1440@179.96"\nvrr = "fullscreen" # games\nworkspaces = 10\n\n[input]\nscale = 2\n';
     assert.deepEqual(plain(Umbriel.outputsShadowed({}, content, [], config)), ["output.DP-3.mode = \"2560x1440@179.96\"", "output.DP-3.vrr = \"fullscreen\"", "output.DP-3.workspaces = 10"]);
+    const spread = '[output.DP-3]\nworkspaces = [\n  "web",\n  "chat"\n]\n';
+    assert.deepEqual(plain(Umbriel.outputsShadowed({ "DP-3": { workspaces: ["web", "chat"] } }, content, [], spread)), ['output.DP-3.workspaces = ["web","chat"]']);
+    assert.deepEqual(plain(Umbriel.outputsShadowed({}, content, [], spread)), ["output.DP-3.workspaces"]);
     const byModel = Umbriel.outputsConfig({ "DP-3": panel }, "model");
     assert.deepEqual(plain(Umbriel.outputsShadowed({}, byModel, [], config)), []);
 });
