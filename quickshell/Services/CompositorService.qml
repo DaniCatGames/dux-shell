@@ -145,7 +145,7 @@ Singleton {
     property bool dmsWindowRulesIncluded: true
     readonly property string dmsOpaqueRuleId: "dms-window-opaque"
     readonly property bool supportsLayoutConfig: isNiri || isHyprland || isMango || isUmbriel
-    readonly property bool supportsAnimationsConfig: isNiri || isHyprland || isMango
+    readonly property bool supportsAnimationsConfig: isNiri || isHyprland || isMango || isUmbriel
     readonly property bool supportsCursorConfig: isNiri || isHyprland || isMango || isUmbriel
     readonly property bool supportsDisplayConfig: isNiri || isHyprland || isMango
     readonly property bool supportsBarAutoHideReveal: isNiri || isHyprland || isMango
@@ -2396,6 +2396,8 @@ Singleton {
                 MangoService.generateAnimationsConfig();
                 return;
             }
+            if (root.isUmbriel && typeof UmbrielService !== "undefined")
+                UmbrielService.generateAnimationsConfig();
         }
     }
 }
