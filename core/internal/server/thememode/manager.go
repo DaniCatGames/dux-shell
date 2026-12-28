@@ -214,7 +214,7 @@ func (m *Manager) WatchLoginctl(lm *loginctl.Manager) {
 				}
 				if slept {
 					slept = false
-					m.resetLocationRetry()
+					m.forgetLocation()
 					refresh.Reset(0)
 				}
 				m.TriggerUpdate()
@@ -293,6 +293,7 @@ func (m *Manager) updateStateWithValues(config Config, isLight bool, next time.T
 		Config:         config,
 		IsLight:        isLight,
 		NextTransition: next,
+		Pending:        m.isPending(config),
 	}
 
 	m.stateMutex.Lock()
@@ -304,6 +305,19 @@ func (m *Manager) updateStateWithValues(config Config, isLight bool, next time.T
 	m.stateMutex.Unlock()
 
 	m.notifySubscribers()
+}
+
+// isPending reports that IsLight is a placeholder, not a computed mode.
+func (m *Manager) isPending(config Config) bool {
+	if !config.Enabled {
+		return true
+	}
+	if config.Mode != "location" || !config.UseIPLocation {
+		return false
+	}
+	m.locationMutex.RLock()
+	defer m.locationMutex.RUnlock()
+	return m.cachedIPLat == nil
 }
 
 func (m *Manager) notifySubscribers() {
@@ -375,8 +389,6 @@ func (m *Manager) refreshLocation() time.Duration {
 	if client == nil {
 		return 0
 	}
-	client.ForgetIPLocation()
-
 	config := m.getConfig()
 	if !config.Enabled || config.Mode != "location" || !config.UseIPLocation {
 		m.locationMutex.Lock()
@@ -401,17 +413,23 @@ func (m *Manager) refreshLocation() time.Duration {
 	return 0
 }
 
-func (m *Manager) resetLocationRetry() {
+// forgetLocation runs once per resume. Repeating it on a retry would discard the lookup being waited for.
+func (m *Manager) forgetLocation() {
 	m.locationMutex.Lock()
-	defer m.locationMutex.Unlock()
 	m.locationFailures = 0
+	client := m.geoClient
+	m.locationMutex.Unlock()
+	if client == nil {
+		return
+	}
+	client.ForgetIPLocation()
 }
 
 func statesEqual(a, b *State) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.IsLight != b.IsLight || !a.NextTransition.Equal(b.NextTransition) {
+	if a.IsLight != b.IsLight || a.Pending != b.Pending || !a.NextTransition.Equal(b.NextTransition) {
 		return false
 	}
 	return a.Config == b.Config

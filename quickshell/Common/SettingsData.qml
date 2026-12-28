@@ -465,6 +465,16 @@ Singleton {
     property bool frameCloseGaps: Spec.SPEC.frameCloseGaps.def
     onFrameCloseGapsChanged: saveSettings()
     property string frameLauncherEmergeSide: Spec.SPEC.frameLauncherEmergeSide.def
+    function launcherEmergeSide(screen) {
+        if (launcherStyle === "dock") {
+            const target = screen ?? CompositorService.getFocusedScreen();
+            for (const side of ["bottom", "top", "left", "right"]) {
+                if (dockOccupiesSide(target, side))
+                    return side;
+            }
+        }
+        return frameLauncherEmergeSide || "bottom";
+    }
     onFrameLauncherEmergeSideChanged: saveSettings()
     property bool frameLauncherArcExtender: Spec.SPEC.frameLauncherArcExtender.def
     onFrameLauncherArcExtenderChanged: saveSettings()
@@ -764,6 +774,7 @@ Singleton {
     property bool notepadShowLineNumbers: Spec.SPEC.notepadShowLineNumbers.def
     property bool notepadAutoSave: Spec.SPEC.notepadAutoSave.def
     property string notepadSlideoutSide: Spec.SPEC.notepadSlideoutSide.def
+    property bool notepadUseOverlayLayer: Spec.SPEC.notepadUseOverlayLayer.def
     property string notepadDefaultMode: Spec.SPEC.notepadDefaultMode.def
     property real notepadTransparencyOverride: Spec.SPEC.notepadTransparencyOverride.def
     property real notepadLastCustomTransparency: Spec.SPEC.notepadLastCustomTransparency.def
@@ -802,6 +813,7 @@ Singleton {
     onNotepadShowLineNumbersChanged: saveSettings()
     onNotepadAutoSaveChanged: saveSettings()
     onNotepadSlideoutSideChanged: saveSettings()
+    onNotepadUseOverlayLayerChanged: saveSettings()
     onNotepadDefaultModeChanged: saveSettings()
     onNotepadUseCompositorGapChanged: saveSettings()
     onNotepadEdgeGapChanged: saveSettings()
@@ -3308,25 +3320,80 @@ Singleton {
         return !!config?.enabled;
     }
 
+    function getScreenModel(screen) {
+        return ShellLayout.screenModel(screen);
+    }
+
     function getScreenModelIndex(screen) {
-        return LayoutResolver.screenModelIndex(screen, Quickshell.screens);
+        return LayoutResolver.screenModelIndex(ShellLayout.screenIdentity(screen), ShellLayout.screens);
     }
 
     function getScreenDisplayName(screen) {
         if (!screen)
             return "";
-        if (displayNameMode === "model" && screen.model) {
+        const model = getScreenModel(screen);
+        if (displayNameMode === "model" && model) {
             const modelIndex = getScreenModelIndex(screen);
             if (modelIndex >= 0) {
-                return screen.model + "-" + modelIndex;
+                return model + "-" + modelIndex;
             }
-            return screen.model;
+            return model;
         }
         return screen.name;
     }
 
+    function getScreenKeys(screen) {
+        if (!screen)
+            return [];
+        return LayoutResolver.screenKeys(ShellLayout.screenIdentity(screen), ShellLayout.screens, displayNameMode);
+    }
+
+    function getScreenMigrationKeys(screen) {
+        if (!screen)
+            return [];
+        const keys = getScreenKeys(screen);
+        const info = LayoutResolver.screenInfo(ShellLayout.screenIdentity(screen), ShellLayout.screens);
+        const shared = new Set();
+        for (const other of ShellLayout.realScreens) {
+            if (!other || other.name === screen.name)
+                continue;
+            for (const key of getScreenKeys(other))
+                shared.add(key);
+        }
+        return keys.filter(key => {
+            if (shared.has(key))
+                return false;
+            if (info.modelIndex >= 0 && key === info.model)
+                return false;
+            if (info.legacyIndex >= 0 && key === info.legacyModel)
+                return false;
+            return true;
+        });
+    }
+
+    function screenPreference(screen) {
+        const pref = {
+            name: screen.name,
+            model: getScreenModel(screen)
+        };
+        const modelIndex = getScreenModelIndex(screen);
+        if (modelIndex >= 0)
+            pref.modelIndex = modelIndex;
+        return pref;
+    }
+
+    function getStoredScreenKey(map, screen) {
+        if (!map || !screen)
+            return "";
+        for (const key of getScreenKeys(screen)) {
+            if (map[key] !== undefined)
+                return key;
+        }
+        return "";
+    }
+
     function isScreenInPreferences(screen, prefs) {
-        return LayoutResolver.screenMatches(screen, prefs, Quickshell.screens, displayNameMode);
+        return LayoutResolver.screenMatches(ShellLayout.screenIdentity(screen), prefs, ShellLayout.screens, displayNameMode);
     }
 
     function getFilteredScreens(componentId) {

@@ -238,6 +238,11 @@ Card {
         return false;
     }
 
+    onLiveChanged: {
+        if (live)
+            CalendarService.retryDankCalendar();
+    }
+
     onSelectedDateChanged: {
         flickableArea.contentY = 0;
         updateSelectedDateEvents();
