@@ -10079,8 +10079,7 @@
       "windows"
     ],
     "parentLabel": "Applications",
-    "icon": "find_replace",
-    "conditionKey": "isHyprlandOrNiri"
+    "icon": "find_replace"
   },
   {
     "section": "_tab_19",
@@ -10107,8 +10106,7 @@
     ],
     "icon": "app_registration",
     "parentLabel": "Applications",
-    "description": "App ID substitutions",
-    "conditionKey": "isHyprlandOrNiri"
+    "description": "App ID substitutions"
   },
   {
     "section": "systemUpdaterAdvanced",
@@ -11448,7 +11446,7 @@
     "keywords": [],
     "runtimeType": "barWidgetOption",
     "optionFile": "WorkspaceSwitcherOptions.qml",
-    "conditionKey": "isNiri"
+    "conditionKey": "isNiriOrUmbriel"
   },
   {
     "section": "barWidgetOption:MusicOptions.qml:12",
