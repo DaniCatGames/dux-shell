@@ -2,6 +2,7 @@
 .import "../../DCommon/Common/settings/SharedSessionSpec.js" as Shared
 .import "../../DCommon/Common/settings/SpecUtil.js" as Util
 .import "../WallpaperTransitions.js" as Transitions
+.import "../WallpaperPosition.js" as WallpaperPosition
 
 function coerceWallpaperFolders(value) {
     if (!Array.isArray(value))
@@ -294,6 +295,9 @@ var LOCAL_SPEC = {
         def: "",
         onChange: "updateLocale"
     },
+    timeLocale: {
+        def: ""
+    },
     notepadLastMode: {
         def: ""
     },
@@ -362,6 +366,10 @@ var LOCAL_SPEC = {
     },
     showConfigReloadToast: {
         def: true
+    },
+    wallpaperPositions: {
+        def: {},
+        coerce: WallpaperPosition.coerceMap
     }
 };
 

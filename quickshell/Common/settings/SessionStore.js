@@ -1,6 +1,7 @@
 .pragma library
 .import "./SessionSpec.js" as SpecModule
 .import "../Coordinates.js" as Coordinates
+.import "../../DCommon/Common/settings/SharedSessionSpec.js" as Shared
 .import "../../DCommon/Common/settings/SpecUtil.js" as Util
 
 function parse(root, jsonObj) {
@@ -147,22 +148,18 @@ function migrateToVersion(obj, targetVersion, settingsData) {
     }
 
     if (currentVersion < 9 && targetVersion >= 9) {
-        delete session.timeLocale;
         // The theme followed the night mode schedule unless sharing was turned off; a missing key is the default.
-        if (session.themeModeShareGammaSettings !== false) {
+        if (session.themeModeShareGammaSettings !== false && !(currentVersion === 0 && hasAny(session, THEME_SCHEDULE_KEYS))) {
             session.themeModeStartHour = session.nightModeStartHour ?? 18;
             session.themeModeStartMinute = session.nightModeStartMinute ?? 0;
             session.themeModeEndHour = session.nightModeEndHour ?? 6;
             session.themeModeEndMinute = session.nightModeEndMinute ?? 0;
         }
         delete session.themeModeShareGammaSettings;
-        // A missing key meant the old New York default. Not without a version: a fresh Nix session has none either.
-        if (currentVersion > 0) {
-            session.weatherLocation = session.weatherLocation ?? "New York, NY";
-            session.weatherCoordinates = session.weatherCoordinates ?? "40.7128,-74.0060";
-        }
+        // A missing key was the New York placeholder, never a real location: it migrates as unset.
         convertLocations(session);
-        seedLocation(session, false);
+        if (!keepsSeededLocation(obj))
+            seedLocation(session, false);
         session.configVersion = 9;
     }
     return session;
@@ -182,6 +179,16 @@ function convertLocations(session) {
 
 function coordinatesNear(aLat, aLon, bLat, bLon) {
     return Math.abs(aLat - bLat) <= 0.01 && Math.abs(aLon - bLon) <= 0.01;
+}
+
+var THEME_SCHEDULE_KEYS = ["themeModeStartHour", "themeModeStartMinute", "themeModeEndHour", "themeModeEndMinute"];
+
+function hasAny(session, keys) {
+    return keys.some(key => session[key] !== undefined);
+}
+
+function keepsSeededLocation(session) {
+    return Shared.keepsSeededLocation(session);
 }
 
 var SEED_SOURCE_KEYS = ["weatherLocation", "nightModeLocation", "nightModeUseIPLocation", "nightModeAutoMode", "themeModeAutoMode"];

@@ -19,7 +19,15 @@ Item {
     ConfigInclude {
         id: layoutInclude
         includeKind: "layout"
-        onFixed: SettingsData.updateCompositorLayout()
+        onFixed: {
+            SettingsData.updateCompositorLayout();
+            UmbrielService.refreshShadowState();
+        }
+    }
+
+    onVisibleChanged: {
+        if (visible && CompositorService.isUmbriel)
+            layoutInclude.check();
     }
 
     function checkXrayConflicts() {
@@ -188,6 +196,87 @@ awk '$1 == "xray" { print FILENAME ":" FNR; exit }' $files 2>/dev/null`;
         }
 
         SettingsDeferred {
+            when: CompositorService.isUmbriel
+
+            SettingsCard {
+                width: parent.width
+                tags: ["umbriel", "layout", "gaps", "radius", "window", "border"]
+                title: I18n.tr("Layout overrides")
+                settingKey: "umbrielLayout"
+                iconName: "layers"
+
+                SettingsNoteRow {
+                    visible: UmbrielService.layoutShadowed.length > 0
+                    noteIconName: "warning"
+                    text: I18n.tr("Your config.toml overrides DMS layout settings: %1", "warning listing keys from Umbriel's config.toml that override DMS-generated settings").arg(UmbrielService.layoutShadowed.join(", "))
+                }
+
+                SettingsButtonGroupRow {
+                    tags: ["umbriel", "gaps", "override", "unmanaged"]
+                    settingKey: "umbrielLayoutGapsMode"
+                    resetKeys: ["umbrielLayoutGapsOverride"]
+                    text: I18n.tr("Gaps", "noun, window gaps mode in compositor layout settings")
+                    description: I18n.tr("Auto follows bar spacing, Off keeps your %1 config", "gaps mode description, %1 is the compositor name").arg("Umbriel")
+                    model: [I18n.tr("Auto"), I18n.tr("Custom"), I18n.tr("Off")]
+                    currentIndex: {
+                        if (SettingsData.umbrielLayoutGapsOverride === -2)
+                            return 2;
+                        return SettingsData.umbrielLayoutGapsOverride >= 0 ? 1 : 0;
+                    }
+                    onSelectionChanged: (index, selected) => {
+                        if (!selected)
+                            return;
+                        switch (index) {
+                        case 1:
+                            SettingsData.set("umbrielLayoutGapsOverride", Math.max(4, (SettingsData.getPrimaryBarConfig()?.spacing ?? 4)));
+                            return;
+                        case 2:
+                            SettingsData.set("umbrielLayoutGapsOverride", -2);
+                            return;
+                        default:
+                            SettingsData.set("umbrielLayoutGapsOverride", -1);
+                        }
+                    }
+                }
+
+                SettingsSliderRow {
+                    tags: ["umbriel", "gaps", "override"]
+                    settingKey: "umbrielLayoutGapsOverride"
+                    resetKeys: []
+                    text: I18n.tr("Window gaps")
+                    visible: SettingsData.umbrielLayoutGapsOverride >= 0
+                    value: Math.max(0, SettingsData.umbrielLayoutGapsOverride)
+                    minimum: 0
+                    maximum: 50
+                    unit: "px"
+                    onSliderValueChanged: newValue => SettingsData.set("umbrielLayoutGapsOverride", newValue)
+                }
+
+                SettingsControlledBy {
+                    target: "surfaces"
+                    parentModal: root.parentModal
+                    section: "windowRadius"
+                    settingLabel: I18n.tr("Window radius")
+                    reason: Math.round(Theme.windowRadius) + "px"
+                }
+
+                SettingsToggleSliderRow {
+                    tags: ["umbriel", "border", "override", "focus-ring"]
+                    settingKey: "umbrielLayoutBorderSizeEnabled"
+                    text: I18n.tr("Override border size")
+                    sliderText: I18n.tr("Size")
+                    checked: SettingsData.umbrielLayoutBorderSize >= 0
+                    value: Math.max(0, SettingsData.umbrielLayoutBorderSize)
+                    minimum: 0
+                    maximum: 10
+                    unit: "px"
+                    onToggled: checked => SettingsData.set("umbrielLayoutBorderSize", checked ? 2 : -1)
+                    onSliderValueChanged: newValue => SettingsData.set("umbrielLayoutBorderSize", newValue)
+                }
+            }
+        }
+
+        SettingsDeferred {
             when: CompositorService.isNiri || CompositorService.isMango
 
             SettingsCard {
@@ -213,23 +302,64 @@ awk '$1 == "xray" { print FILENAME ":" FNR; exit }' $files 2>/dev/null`;
             SettingsCard {
                 id: hyprTilingCard
                 width: parent.width
-                tags: ["hyprland", "layout", "tiling", "dwindle", "master", "scrolling", "general:layout"]
+                tags: ["hyprland", "layout", "tiling", "dwindle", "master", "scrolling", "monocle", "tile", "right tile", "vertical tile", "center tile", "deck", "general:layout"]
                 title: I18n.tr("Tiling layout", "Hyprland settings card title")
                 settingKey: "hyprlandTilingLayout"
                 iconName: "view_quilt"
 
-                readonly property var layoutIds: ["", "dwindle", "master", "scrolling"]
+                readonly property var layoutIds: ["", "dwindle", "master", "scrolling", "monocle", "tile", "right_tile", "vertical_tile", "center_tile", "deck"]
+                readonly property var layoutRows: [
+                    {
+                        offset: 0,
+                        labels: [I18n.tr("Off"), I18n.tr("Dwindle", "Hyprland tiling layout name"), I18n.tr("Master", "Hyprland tiling layout name"), I18n.tr("Scrolling", "Hyprland tiling layout name")]
+                    },
+                    {
+                        offset: 4,
+                        labels: [I18n.tr("Monocle", "window tiling layout name in layout picker"), I18n.tr("Tiling", "window tiling layout name in layout picker"), I18n.tr("Right Tiling")]
+                    },
+                    {
+                        offset: 7,
+                        labels: [I18n.tr("Vertical Tiling"), I18n.tr("Center Tiling"), I18n.tr("Deck", "window tiling layout name in layout picker")]
+                    }
+                ]
+                readonly property var masterSizeLayouts: ["master", "tile", "right_tile", "vertical_tile", "center_tile", "deck"]
 
-                SettingsButtonGroupRow {
-                    tags: ["hyprland", "layout", "tiling", "dwindle", "master", "scrolling"]
+                SettingsRow {
+                    tags: ["hyprland", "layout", "tiling", "dwindle", "master", "scrolling", "monocle", "tile", "right tile", "vertical tile", "center tile", "deck"]
                     settingKey: "hyprlandTilingLayout"
-                    text: I18n.tr("Layout")
-                    model: [I18n.tr("Off"), I18n.tr("Dwindle", "Hyprland tiling layout name"), I18n.tr("Master", "Hyprland tiling layout name"), I18n.tr("Scrolling", "Hyprland tiling layout name")]
-                    currentIndex: Math.max(0, hyprTilingCard.layoutIds.indexOf(SettingsData.hyprlandTilingLayout))
-                    onSelectionChanged: (index, selected) => {
-                        if (!selected)
-                            return;
-                        SettingsData.set("hyprlandTilingLayout", hyprTilingCard.layoutIds[index]);
+                    title: I18n.tr("Layout")
+
+                    body: Item {
+                        width: parent.width
+                        height: layoutGroups.implicitHeight
+
+                        Column {
+                            id: layoutGroups
+                            width: parent.width
+                            spacing: Theme.spacingS
+
+                            Repeater {
+                                model: hyprTilingCard.layoutRows
+
+                                delegate: DButtonGroup {
+                                    required property var modelData
+
+                                    readonly property int selectedIndex: hyprTilingCard.layoutIds.indexOf(SettingsData.hyprlandTilingLayout)
+
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    model: modelData.labels
+                                    arrowKeysSelect: false
+                                    selectionMode: "single"
+                                    currentIndex: selectedIndex >= modelData.offset && selectedIndex < modelData.offset + model.length ? selectedIndex - modelData.offset : -1
+                                    maximumWidth: parent.width
+                                    onSelectionChanged: (index, selected) => {
+                                        if (!selected)
+                                            return;
+                                        SettingsData.set("hyprlandTilingLayout", hyprTilingCard.layoutIds[modelData.offset + index]);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -303,9 +433,9 @@ awk '$1 == "xray" { print FILENAME ":" FNR; exit }' $files 2>/dev/null`;
                 }
 
                 SettingsSliderRow {
-                    tags: ["hyprland", "master", "size", "mfact", "ratio"]
+                    tags: ["hyprland", "master", "tile", "size", "mfact", "ratio"]
                     settingKey: "hyprlandMasterSize"
-                    visible: SettingsData.hyprlandTilingLayout === "master"
+                    visible: hyprTilingCard.masterSizeLayouts.includes(SettingsData.hyprlandTilingLayout)
                     text: I18n.tr("Master size", "Hyprland master layout slider, share of the screen the master window takes")
                     value: SettingsData.hyprlandMasterSize
                     minimum: 10

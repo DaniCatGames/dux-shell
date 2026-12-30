@@ -6,7 +6,6 @@ import qs.Services
 import qs.DCommon.Widgets
 import qs.Modules.Settings.Widgets
 import "../../Common/TimezoneData.js" as TimezoneData
-import "../../Common/DateFormats.js" as DateFormats
 import "../../Common/SkyPath.js" as SkyPath
 
 Item {
@@ -99,7 +98,9 @@ Item {
         onLoaded: item.show(new Date())
 
         sourceComponent: SettingsDatePicker {
-            dayNames: DateFormats.dayNames(I18n.locale())
+            dayNames: Array.from({
+                length: 7
+            }, (_, i) => I18n.locale().dayName((SettingsData.weekStart + i) % 7 || 7, Locale.ShortFormat))
             weekStart: SettingsData.weekStart
             onRejected: root.pickerOpen = false
             onApplied: value => {
@@ -119,7 +120,7 @@ Item {
     SystemClock {
         id: clock
         precision: SettingsData.showSeconds ? SystemClock.Seconds : SystemClock.Minutes
-        enabled: root.pageActive
+        enabled: root.pageActive && !TimeDateService.clockResetting
     }
 
     SettingsPage {
@@ -263,6 +264,7 @@ Item {
                 }
 
                 SettingsDropdownRow {
+                    id: timezoneRow
                     tab: "time"
                     tags: ["time", "timezone", "zone", "region", "city"]
                     settingKey: "timezone"
@@ -275,7 +277,7 @@ Item {
                     onValueChanged: value => {
                         const id = TimeDateService.timezones.find(z => root.zoneLabel(z) === value);
                         if (id && id !== TimeDateService.timezone)
-                            TimeDateService.setTimezone(id);
+                            TimeDateService.setTimezone(id, () => timezoneRow.resync());
                     }
                 }
 

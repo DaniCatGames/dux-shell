@@ -45,7 +45,8 @@ Singleton {
     property int retryAttempts: 0
     property int maxRetryAttempts: 3
     property int retryDelay: 30000
-    property int lastFetchTime: 0
+    // Date.now() overflows an int.
+    property real lastFetchTime: 0
     property int minFetchInterval: 30000
     property int persistentRetryCount: 0
     property int _geocodeReqId: 0
@@ -120,6 +121,15 @@ Singleton {
     onPrimaryProviderChanged: {
         root.cancelFetch();
         root.lastFetchTime = 0;
+        root.forceRefresh();
+    }
+
+    // Only asked for while the weather layout has the tile; adding it fetches it right away.
+    readonly property bool airQuality: WeatherData.wantsAirQuality(SettingsData.dashOptions)
+    onAirQualityChanged: {
+        if (!airQuality)
+            return;
+        root.cancelFetch();
         root.forceRefresh();
     }
 
@@ -726,12 +736,12 @@ Singleton {
             root.cancelFetch();
         }
 
-        const now = Date.now();
-        if (!moved && now - root.lastFetchTime < root.minFetchInterval) {
+        const age = Date.now() - root.lastFetchTime;
+        if (!moved && age >= 0 && age < root.minFetchInterval) {
             return;
         }
 
-        root.lastFetchTime = now;
+        root.lastFetchTime = 0;
         root._weatherCoords = {
             latitude: lat,
             longitude: lon
@@ -741,7 +751,8 @@ Singleton {
         root._weatherRequestId = DMSService.sendRequest("weather.get", {
             "latitude": lat,
             "longitude": lon,
-            "providers": root.enabledProviders
+            "providers": root.enabledProviders,
+            "air_quality": root.airQuality
         }, response => root.receiveWeather(token, response), root._requestTimeout) ?? null;
     }
 
@@ -765,13 +776,16 @@ Singleton {
                 formatTime: root.formatTime,
                 formatDay: root.formatForecastDay,
                 city: root.location?.city || I18n.tr("Unknown"),
-                country: root.location?.country || I18n.tr("Unknown")
+                country: root.location?.country || I18n.tr("Unknown"),
+                latitude: root._weatherCoords?.latitude,
+                longitude: root._weatherCoords?.longitude
             });
         } catch (e) {
             root.handleWeatherFailure(e.message);
             return;
         }
         root.lastFetchError = "";
+        root.lastFetchTime = Date.now();
         root.handleWeatherSuccess();
     }
 
@@ -974,12 +988,6 @@ Singleton {
                 }
             }
         }
-
-        onExited: exitCode => {
-            if (exitCode !== 0) {
-                root.handleWeatherFailure();
-            }
-        }
     }
 
     Timer {
@@ -1000,7 +1008,7 @@ Singleton {
         running: false
         repeat: false
         onTriggered: {
-            root.fetchWeather();
+            root.forceRefresh();
         }
     }
 
@@ -1013,7 +1021,7 @@ Singleton {
             if (!root.weather.available) {
                 root.weather.loading = true;
             }
-            root.fetchWeather();
+            root.forceRefresh();
         }
     }
 
@@ -1046,6 +1054,22 @@ Singleton {
         // One picker apply writes name, latitude and longitude; callLater refetches once.
         function onWeatherChanged() {
             Qt.callLater(root.resetLocation);
+        }
+    }
+
+    Connections {
+        target: NetworkService
+        enabled: root.refCount > 0 && SettingsData.weatherEnabled
+
+        function onNetworkStatusChanged() {
+            const retrying = retryTimer.running || persistentRetryTimer.running;
+            if ((root.weather.available && root.location && !retrying) || NetworkService.networkStatus === "disconnected")
+                return;
+            retryTimer.stop();
+            persistentRetryTimer.stop();
+            root.retryAttempts = 0;
+            root.persistentRetryCount = 0;
+            root.forceRefresh();
         }
     }
 

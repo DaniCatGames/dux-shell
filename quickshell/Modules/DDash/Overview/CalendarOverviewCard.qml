@@ -238,6 +238,11 @@ Card {
         return false;
     }
 
+    onLiveChanged: {
+        if (live)
+            CalendarService.retryDankCalendar();
+    }
+
     onSelectedDateChanged: {
         flickableArea.contentY = 0;
         updateSelectedDateEvents();
@@ -1020,7 +1025,7 @@ Card {
 
     SystemClock {
         id: systemClock
-        enabled: root.live
+        enabled: root.live && !TimeDateService.clockResetting
         precision: SystemClock.Hours
     }
 

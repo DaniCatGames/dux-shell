@@ -93,7 +93,7 @@ Singleton {
 
     // localed keeps variables left out and rejects empty values or a LANGUAGE list, so one is only cleared by
     // setting it equal to LANG. LANGUAGE is left out unless it is being cleared, to not resend a list it refuses.
-    function setVariable(name, value) {
+    function setVariable(name, value, onError) {
         if (!loaded) {
             root.log.warn("setVariable before the locale state loaded, ignored: " + name);
             return;
@@ -110,7 +110,7 @@ Singleton {
         // LANGUAGE outranks LANG for translations, so a kept one would leave the old language in place.
         if (name === "LANG" && locale.LANGUAGE && value !== "")
             vars.LANGUAGE = value;
-        setLocale(vars);
+        setLocale(vars, onError);
     }
 
     function setX11Keyboard(names, done) {
@@ -129,7 +129,7 @@ Singleton {
         }, 300000);
     }
 
-    function setLocale(vars) {
+    function setLocale(vars, onError) {
         pending++;
         // wait for 5 minutes, same as polkit prompt expiry time
         DMSService.sendRequest("locale.setLocale", {
@@ -145,6 +145,9 @@ Singleton {
                 if (state.result)
                     root.updateState(state.result);
             }, 5000);
+            // Last, since it throws when the page that asked is already gone.
+            if (response.error)
+                onError?.();
         }, 300000);
     }
 }

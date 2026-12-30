@@ -24,6 +24,7 @@ import (
 	"github.com/duxlabs-dev/dux-shell/core/internal/icc"
 	"github.com/duxlabs-dev/dux-shell/core/internal/log"
 	"github.com/duxlabs-dev/dux-shell/core/internal/proto/wlr_gamma_control"
+	"github.com/duxlabs-dev/dux-shell/core/internal/server/localtime"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/pubsub"
 	"github.com/duxlabs-dev/dux-shell/core/internal/server/wlcontext"
 	"github.com/duxlabs-dev/dux-shell/core/internal/wayland/shm"
@@ -79,7 +80,7 @@ func NewManager(wlCtx wlcontext.WaylandContext, config Config) (*Manager, error)
 	// Publish before the first state push so the snapshot is never nil, and
 	// before the actor starts so no other goroutine touches the fields yet.
 	m.publishICCState()
-	m.recalcSchedule(time.Now())
+	m.recalcSchedule(localtime.Now())
 	m.updateStateFromSchedule()
 
 	m.notifierWg.Add(1)
@@ -692,9 +693,13 @@ func (m *Manager) recalcSchedule(now time.Time) {
 }
 
 func (m *Manager) SetGeoClient(client geolocation.Client) {
+	m.locationMutex.Lock()
 	m.geoClient = client
+	m.locationMutex.Unlock()
+	m.TriggerUpdate()
 }
 
+// getLocation must not block, it runs under scheduleMutex and on the wayland actor.
 func (m *Manager) getLocation() (*float64, *float64) {
 	config := m.configSnapshot()
 
@@ -704,28 +709,77 @@ func (m *Manager) getLocation() (*float64, *float64) {
 	if !config.UseIPLocation {
 		return nil, nil
 	}
-	if m.geoClient == nil {
-		return nil, nil
-	}
 
 	m.locationMutex.RLock()
-	if m.cachedIPLat != nil && m.cachedIPLon != nil {
-		lat, lon := m.cachedIPLat, m.cachedIPLon
-		m.locationMutex.RUnlock()
-		return lat, lon
-	}
-	m.locationMutex.RUnlock()
+	defer m.locationMutex.RUnlock()
+	return m.cachedIPLat, m.cachedIPLon
+}
 
-	location, err := m.geoClient.GetLocation()
-	if err != nil {
-		return nil, nil
+func (m *Manager) needsIPLocation() bool {
+	m.configMutex.RLock()
+	defer m.configMutex.RUnlock()
+	return m.config.UseIPLocation &&
+		(m.config.Latitude == nil || m.config.Longitude == nil) &&
+		(m.config.ManualSunrise == nil || m.config.ManualSunset == nil)
+}
+
+// requestLocation starts a due lookup, or returns how long until the next one is due.
+func (m *Manager) requestLocation() time.Duration {
+	if !m.needsIPLocation() {
+		return 0
 	}
 
 	m.locationMutex.Lock()
+	defer m.locationMutex.Unlock()
+	if m.geoClient == nil || m.locating || (m.cachedIPLat != nil && !m.locationStale) {
+		return 0
+	}
+	if wait := time.Until(m.locationRetryAt); wait > 0 {
+		return wait
+	}
+	m.locating = true
+	go m.lookupLocation(m.geoClient)
+	return 0
+}
+
+// refreshLocation keeps using the cached location until the new lookup succeeds.
+func (m *Manager) refreshLocation() {
+	m.locationMutex.Lock()
+	m.locationStale = true
+	m.locationFailures = 0
+	m.locationRetryAt = time.Time{}
+	m.locationMutex.Unlock()
+	if m.needsIPLocation() {
+		m.TriggerUpdate()
+	}
+}
+
+func (m *Manager) lookupLocation(client geolocation.Client) {
+	defer m.TriggerUpdate()
+
+	// Cleared up front, a resume during the lookup marks it stale again.
+	m.locationMutex.Lock()
+	stale := m.locationStale
+	m.locationStale = false
+	m.locationMutex.Unlock()
+	if stale {
+		client.ForgetIPLocation()
+	}
+	location, err := client.GetLocation()
+
+	m.locationMutex.Lock()
+	defer m.locationMutex.Unlock()
+	m.locating = false
+	if err != nil {
+		m.locationStale = m.locationStale || stale
+		log.Warnf("gamma: location lookup failed: %v", err)
+		m.locationFailures++
+		m.locationRetryAt = time.Now().Add(geolocation.RetryDelay(m.locationFailures))
+		return
+	}
+	m.locationFailures = 0
 	m.cachedIPLat = &location.Latitude
 	m.cachedIPLon = &location.Longitude
-	m.locationMutex.Unlock()
-	return m.cachedIPLat, m.cachedIPLon
 }
 
 func (m *Manager) hasValidSchedule() bool {
@@ -889,7 +943,8 @@ func (m *Manager) schedulerLoop() {
 		enabled := m.config.Enabled
 		m.configMutex.RUnlock()
 
-		now := time.Now()
+		now := localtime.Now()
+		locationRetry := m.requestLocation()
 		m.recalcSchedule(now)
 		// publish independent of output readiness so night status never
 		// presents a stale schedule while applies are blocked (#2967)
@@ -902,6 +957,9 @@ func (m *Manager) schedulerLoop() {
 				waitDur = time.Second
 			}
 		}
+		if locationRetry > 0 {
+			waitDur = min(waitDur, locationRetry)
+		}
 		timer.Reset(waitDur)
 
 		select {
@@ -911,7 +969,7 @@ func (m *Manager) schedulerLoop() {
 			m.scheduleMutex.Lock()
 			m.schedule.calcDay = time.Time{}
 			m.scheduleMutex.Unlock()
-			m.recalcSchedule(time.Now())
+			m.recalcSchedule(localtime.Now())
 			m.updateStateFromSchedule()
 			if m.needsControls() {
 				m.post(func() { m.applyCurrentTemp("updateTrigger") })
@@ -946,7 +1004,7 @@ func (m *Manager) applyCurrentTemp(_ string) {
 
 func (m *Manager) applyScheduledTemp() {
 	// Ensure schedule is up-to-date (handles display wake after overnight sleep)
-	m.recalcSchedule(time.Now())
+	m.recalcSchedule(localtime.Now())
 
 	m.configMutex.RLock()
 	enabled := m.config.Enabled
@@ -972,7 +1030,7 @@ func (m *Manager) applyScheduledTemp() {
 		return
 	}
 
-	now := time.Now()
+	now := localtime.Now()
 	pos := m.getSunPosition(now)
 	temp := m.getTempFromPosition(pos)
 
@@ -1140,7 +1198,7 @@ func (m *Manager) setGammaBytes(out *outputState, data []byte) error {
 }
 
 func (m *Manager) updateStateFromSchedule() {
-	now := time.Now()
+	now := localtime.Now()
 
 	config := m.configSnapshot()
 
@@ -1207,9 +1265,10 @@ func (m *Manager) dbusMonitor() {
 		select {
 		case <-m.stopChan:
 			return
-		case sig := <-m.dbusSignal:
-			if sig == nil {
-				continue
+		case sig, ok := <-m.dbusSignal:
+			if !ok {
+				log.Warn("System bus connection lost, gamma will not be reapplied on resume until restart")
+				return
 			}
 			m.handleDBusSignal(sig)
 		}
@@ -1227,6 +1286,7 @@ func (m *Manager) handleDBusSignal(sig *dbus.Signal) {
 	if !ok || preparing {
 		return
 	}
+	m.refreshLocation()
 	if !m.needsControls() {
 		return
 	}
@@ -1253,7 +1313,7 @@ func (m *Manager) handleResume() {
 	m.applyCurrentTemp("resume")
 }
 
-func (m *Manager) triggerUpdate() {
+func (m *Manager) TriggerUpdate() {
 	select {
 	case m.updateTrigger <- struct{}{}:
 	default:
@@ -1267,7 +1327,7 @@ func (m *Manager) SetConfig(config Config) error {
 	m.configMutex.Lock()
 	m.config = cloneConfig(config)
 	m.configMutex.Unlock()
-	m.triggerUpdate()
+	m.TriggerUpdate()
 	return nil
 }
 
@@ -1286,7 +1346,7 @@ func (m *Manager) SetTemperature(low, high int) error {
 	}
 	m.config = updated
 	m.configMutex.Unlock()
-	m.triggerUpdate()
+	m.TriggerUpdate()
 	return nil
 }
 
@@ -1307,7 +1367,7 @@ func (m *Manager) SetLocation(lat, lon float64) error {
 	}
 	m.config = updated
 	m.configMutex.Unlock()
-	m.triggerUpdate()
+	m.TriggerUpdate()
 	return nil
 }
 
@@ -1328,9 +1388,11 @@ func (m *Manager) SetUseIPLocation(use bool) {
 		m.locationMutex.Lock()
 		m.cachedIPLat = nil
 		m.cachedIPLon = nil
+		m.locationFailures = 0
+		m.locationRetryAt = time.Time{}
 		m.locationMutex.Unlock()
 	}
-	m.triggerUpdate()
+	m.TriggerUpdate()
 }
 
 func (m *Manager) SetManualTimes(sunrise, sunset time.Time, duration *time.Duration) error {
@@ -1352,7 +1414,7 @@ func (m *Manager) SetManualTimes(sunrise, sunset time.Time, duration *time.Durat
 	}
 	m.config = updated
 	m.configMutex.Unlock()
-	m.triggerUpdate()
+	m.TriggerUpdate()
 	return nil
 }
 
@@ -1366,7 +1428,7 @@ func (m *Manager) ClearManualTimes() {
 	m.config.ManualSunset = nil
 	m.config.ManualDuration = nil
 	m.configMutex.Unlock()
-	m.triggerUpdate()
+	m.TriggerUpdate()
 }
 
 func durationEqual(a, b *time.Duration) bool {
@@ -1442,9 +1504,9 @@ func (m *Manager) syncControlsNow() {
 		m.createControls()
 	case !m.needsControls() && m.controlsInitialized:
 		m.destroyControls()
-		m.triggerUpdate()
+		m.TriggerUpdate()
 	default:
-		m.triggerUpdate()
+		m.TriggerUpdate()
 	}
 }
 
@@ -1486,7 +1548,7 @@ func (m *Manager) createControls() {
 	// Recreated controls carry fresh output state, so the snapshot has to
 	// follow it rather than keep reporting what the old state held.
 	m.publishICCState()
-	m.triggerUpdate()
+	m.TriggerUpdate()
 }
 
 func (m *Manager) destroyControls() {

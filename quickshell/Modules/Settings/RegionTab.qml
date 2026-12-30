@@ -73,10 +73,10 @@ Item {
         return territory ? name + " (" + territory + ")" : name;
     }
 
-    function _setSystemLocale(variable, value) {
+    function _setSystemLocale(variable, value, row) {
         if ((LocaleService.locale[variable] ?? "") === value)
             return;
-        LocaleService.setVariable(variable, value);
+        LocaleService.setVariable(variable, value, () => row.resync());
     }
 
     readonly property var _dayNames: DateFormats.dayNames(I18n.locale())
@@ -98,7 +98,8 @@ Item {
                 iconName: "location_on"
 
                 SettingsLocationPicker {
-                    autoDetect: SessionData.regionLocationAuto
+                    autoDetect: LocationService.region.auto
+                    autoDetectManaged: LocationService.regionAutoManaged
                     location: SessionData.regionLocation
                     onAutoToggled: checked => SessionData.set("regionLocationAuto", checked)
                     onPicked: location => SessionData.set("regionLocation", location)
@@ -116,6 +117,7 @@ Item {
                 visible: LocaleService.available
 
                 SettingsDropdownRow {
+                    id: systemLanguageRow
                     tab: "region"
                     tags: ["locale", "system", "language", "lang"]
                     text: I18n.tr("Language", "system locale language dropdown label")
@@ -124,7 +126,7 @@ Item {
                     options: root._systemLocaleLabels
                     optionValues: root._systemLocaleCodes
                     currentValue: LocaleService.locale.LANG ?? ""
-                    onValueChanged: value => root._setSystemLocale("LANG", value)
+                    onValueChanged: value => root._setSystemLocale("LANG", value, systemLanguageRow)
                 }
 
                 Repeater {
@@ -152,6 +154,7 @@ Item {
                     ]
 
                     SettingsDropdownRow {
+                        id: categoryRow
                         required property var modelData
 
                         tab: "region"
@@ -164,7 +167,7 @@ Item {
                         options: LocaleService.locale.LANG ? [emptyText].concat(root._categoryLocaleLabels) : root._categoryLocaleLabels
                         optionValues: LocaleService.locale.LANG ? [""].concat(root._categoryLocaleCodes) : root._categoryLocaleCodes
                         currentValue: LocaleService.locale[modelData.variable] ?? ""
-                        onValueChanged: value => root._setSystemLocale(modelData.variable, value)
+                        onValueChanged: value => root._setSystemLocale(modelData.variable, value, categoryRow)
                     }
                 }
 
@@ -216,6 +219,25 @@ Item {
 
                     onValueChanged: value => {
                         SessionData.set("locale", root._codeForDisplayName(value));
+                    }
+                }
+
+                SettingsDropdownRow {
+                    readonly property string shellOption: I18n.tr("Same as language", "locale category dropdown, no override of the language")
+
+                    tab: "region"
+                    tags: ["locale", "time", "date", "day", "month", "names"]
+                    settingKey: "timeLocale"
+                    text: I18n.tr("Day and month names", "region setting label, the locale used to write day and month names")
+                    options: [root._systemDefaultLabel, shellOption].concat(Object.keys(I18n.presentLocales).map(root._localeDisplayName))
+                    enableFuzzySearch: true
+                    currentValue: {
+                        if (SessionData.timeLocale === "shell")
+                            return shellOption;
+                        return root._localeDisplayName(SessionData.timeLocale) ?? root._systemDefaultLabel;
+                    }
+                    onValueChanged: value => {
+                        SessionData.set("timeLocale", value === shellOption ? "shell" : root._codeForDisplayName(value));
                     }
                 }
 
@@ -321,8 +343,8 @@ Item {
                     tags: ["temperature", "celsius", "fahrenheit", "units", "imperial", "metric", "weather"]
                     settingKey: "temperatureUnit"
                     text: I18n.tr("Temperature")
-                    description: SettingsData.isManaged("useFahrenheit") ? I18n.tr("Managed by administrator policy", "settings note: the administrator lock policy sets this value") : ""
-                    enabled: !SettingsData.isManaged("useFahrenheit")
+                    description: SettingsData.isManaged("temperatureUnit") ? I18n.tr("Managed by administrator policy", "settings note: the administrator lock policy sets this value") : ""
+                    enabled: !SettingsData.isManaged("temperatureUnit")
                     options: [root._resolvedLabel(root._defaultLabel, Units.fahrenheit("auto", Qt.locale().measurementSystem) ? "°F" : "°C"), "°C", "°F"]
                     currentValue: options[units.indexOf(SettingsData.temperatureUnit)] ?? options[0]
                     onValueChanged: value => SettingsData.set("temperatureUnit", units[options.indexOf(value)] ?? "auto")

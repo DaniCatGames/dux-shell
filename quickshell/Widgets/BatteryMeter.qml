@@ -7,7 +7,6 @@ import qs.Services
 import qs.DCommon.Common
 import qs.DCommon.Widgets
 import qs.Widgets
-import "../DCommon/Common/Contrast.js" as Contrast
 
 Item {
     id: root
@@ -17,17 +16,19 @@ Item {
     property bool showNumber: true
     property bool showBolt: true
     property string meterStyle: "solid"
-    // A bar battery color mode ("primary", "theme", "lowcharging", "level"), or "accent": the accent, red when low.
+    // A bar battery color mode ("primary", "theme", "lowcharging", "level"), or "accent", which matches "theme": the accent, red when low.
     property string colorMode: "accent"
-    property color neutralColor: Theme.isLightColor(Theme.primary) === Theme.isLightColor(Theme.surface) ? Theme.surfaceText : Theme.primary
+    // Neutral ink for the glyphs drawn on the host surface rather than on the meter's own fill.
+    property color foreground: Theme.surfaceText
+    property color neutralColor: root.themeColor
     property color accentColor: Theme.primary
+    // The accent, unless it would vanish into the surface behind the meter.
+    readonly property color themeColor: Theme.isLightColor(root.accentColor) !== Theme.isLightColor(root.foreground) ? root.foreground : root.accentColor
     property real maxDiameter: 0
     // Longest side the solid body may take; the thickness shrinks to fit.
     property real maxLength: 0
     property bool hovered: false
     property color colorOverride: "transparent"
-    // One number in a single readable color over the whole solid body.
-    property bool singleTextColor: false
 
     readonly property bool outlined: root.meterStyle === "outline"
     readonly property bool ring: root.meterStyle === "ring"
@@ -36,7 +37,6 @@ Item {
     // Arc: the same open arc as duo, without the network face; vertical picks which side the opening is on.
     readonly property bool arc: root.meterStyle === "arc"
     readonly property bool circular: root.ring || root.duo || root.arc
-    readonly property bool singleText: root.singleTextColor && !root.outlined && !root.circular
     readonly property real arcStart: root.duo ? 150 : root.arc ? (root.vertical ? 150 : 60) : -90
     readonly property real arcSpan: root.duo || root.arc ? 240 : 360
     readonly property real chargeTarget: SettingsData.batteryScaleToChargeLimit ? 100 : Math.max(root.level, Math.min(100, SettingsData.batteryChargeLimit))
@@ -55,9 +55,9 @@ Item {
         if (root.colorOverride.a > 0)
             return root.colorOverride;
         if (!BatteryService.batteryAvailable)
-            return Theme.onSurface_38;
-        if (root.colorMode === "accent")
-            return root.lowState ? Theme.error : root.neutralColor;
+            return Theme.withAlpha(root.foreground, Theme.onSurface_38.a);
+        if (root.colorMode === "accent" || root.colorMode === "theme")
+            return root.lowState ? Theme.error : root.themeColor;
         return BatteryService.colorFor(root.colorMode, BatteryService.batteryLevel, root.charging, root.neutralColor, BatteryService.isPluggedIn, root.accentColor);
     }
     readonly property color dimColor: Theme.withAlpha(root.fillColor, root.hovered ? 0.6 : 0.48)
@@ -67,9 +67,7 @@ Item {
         if (root.ring || root.arc)
             return Theme.withAlpha(root.fillColor, root.hovered ? 0.4 : 0.26);
         if (root.outlined)
-            return root.hovered ? Theme.onSurface_12 : "transparent";
-        if (root.singleText)
-            return Theme.withAlpha(root.fillColor, 0.5);
+            return root.hovered ? Theme.withAlpha(root.foreground, Theme.onSurface_12.a) : "transparent";
         return root.dimColor;
     }
     readonly property color inkColor: {
@@ -77,7 +75,6 @@ Item {
             return Theme.isLightColor(Theme.surface) ? Theme.surfaceText : Theme.surface;
         return Theme.isLightColor(Theme.surface) ? Theme.surface : Theme.surfaceText;
     }
-    readonly property color singleInkColor: Contrast.readableOn(root.fillColor, [Theme.surface, Theme.surfaceText])
     readonly property int glyphWeight: Theme.fontWeight
     readonly property string numberText: Math.round(root.level).toString()
     readonly property bool boltVisible: root.charging && root.showBolt && !root.duo
@@ -286,7 +283,7 @@ Item {
                 y: face.glyphInset
                 name: face.networkIcon
                 size: root.ringDiameter - 2 * face.glyphInset
-                color: NetworkService.networkStatus !== "disconnected" ? Theme.surfaceText : Theme.surfaceTextMedium
+                color: NetworkService.networkStatus !== "disconnected" ? root.foreground : Theme.withAlpha(root.foreground, Theme.surfaceTextMedium.a)
 
                 DBlink {
                     target: glyph
@@ -309,7 +306,7 @@ Item {
                     width: face.dotSize
                     height: face.dotSize
                     radius: width / 2
-                    color: dot.lit ? Theme.surfaceText : Theme.withAlpha(Theme.surfaceText, 0.16)
+                    color: dot.lit ? root.foreground : Theme.withAlpha(root.foreground, 0.16)
                 }
             }
         }
@@ -320,7 +317,7 @@ Item {
         x: (root.width - width) / 2
         y: root.textBaseline - baselineOffset
         text: root.numberText
-        color: Theme.surfaceText
+        color: root.foreground
         font.weight: root.glyphWeight
         font.pixelSize: Math.max(1, root.textSize)
     }
@@ -334,7 +331,7 @@ Item {
         height: root.vertical ? root.capBreadth : root.capSpan
         radius: root.capBreadth / 2
         visible: !root.circular && (root.vertical || !root.boltVisible)
-        color: root.outlined ? root.fillColor : root.singleText ? root.trackColor : root.dimColor
+        color: root.outlined ? root.fillColor : root.dimColor
     }
 
     Rectangle {
@@ -422,7 +419,7 @@ Item {
 
     Glyphs {
         visible: root.numberInside && !root.circular
-        ink: root.singleText ? root.singleInkColor : Theme.surfaceText
+        ink: root.foreground
     }
 
     Item {
@@ -431,7 +428,7 @@ Item {
         width: fill.width
         height: fill.height
         clip: true
-        visible: root.numberInside && !root.outlined && !root.circular && !root.singleText
+        visible: root.numberInside && !root.outlined && !root.circular
 
         Glyphs {
             x: -parent.x
@@ -444,6 +441,6 @@ Item {
         visible: root.boltVisible
         x: root.circular || root.vertical ? (root.width - width) / 2 : root.capOffset
         y: !root.circular && root.vertical ? frame.y + (frame.height - height) / 2 : (root.height - height) / 2
-        fillColor: Theme.surfaceText
+        fillColor: root.foreground
     }
 }

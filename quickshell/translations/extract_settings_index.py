@@ -197,6 +197,9 @@ PAGE_PART_FILES = {
     "DisplayConfig/HyprlandOutputSettings.qml": ("DisplayConfigTab.qml", "isHyprland"),
 }
 
+# Whole pages that only work while a feature is on, though the sidebar does not gate them.
+PAGE_CONDITIONS = {"IslandClockTab.qml": "islandEnabled"}
+
 # Extra sidebar tabIndexes that reuse a file already in TAB_INDEX_MAP.
 TAB_INDEX_ALIASES = {70}
 
@@ -211,6 +214,7 @@ SIDEBAR_GATE_CONDITIONS = [
     ("greeterOnly", "greeterAvailable"),
     ("dmsOnly", "networkAvailable"),
     ("hyprlandNiriOnly", "isHyprlandOrNiri"),
+    ("includesCapable", "includesCapable"),
     ("clipboardOnly", "dmsConnected"),
     ("inputCapable", "inputCapable"),
     ("pointerCapable", "pointerCapable"),
@@ -567,12 +571,16 @@ def visibility_condition(visible_raw):
         return "cursorCapable"
     if all(c in visible_raw for c in ("CompositorService.isNiri", "CompositorService.isHyprland", "CompositorService.isMango")):
         return "windowRulesCapable"
+    if all(c in visible_raw for c in ("CompositorService.isNiri", "CompositorService.isHyprland", "CompositorService.isUmbriel")):
+        return "isNiriOrHyprlandOrUmbriel"
     if all(c in visible_raw for c in ("CompositorService.isNiri", "CompositorService.isHyprland")):
         return "isHyprlandOrNiri"
     if all(c in visible_raw for c in ("CompositorService.isNiri", "CompositorService.isMango")):
         return "isNiriOrMango"
     if all(c in visible_raw for c in ("CompositorService.isNiri", "CompositorService.isUmbriel")):
         return "isNiriOrUmbriel"
+    if all(c in visible_raw for c in ("CompositorService.isHyprland", "CompositorService.isUmbriel")):
+        return "isHyprlandOrUmbriel"
     if "CompositorService.isUmbriel" in visible_raw:
         return "isUmbriel"
     if "CompositorService.isNiri" in visible_raw:
@@ -599,6 +607,10 @@ def visibility_condition(visible_raw):
         return "dockEnabled"
     if "selectedBarHasNotch" in visible_raw:
         return "notchDisplay"
+    if "selectedIslandHasNotch" in visible_raw and '!== "below"' in visible_raw:
+        return "islandNotchWraps"
+    if "selectedIslandHasNotch" in visible_raw:
+        return "islandNotchDisplay"
     if "selectedIslandDocked" in visible_raw or "!root.selectedIslandFree" in visible_raw:
         return "islandDocked"
     if "selectedIslandFree" in visible_raw and "!dankBarTab.selectedIslandFree" not in visible_raw:
@@ -679,12 +691,14 @@ def find_settings_components(content, filename, wrappers, tab_meta, hub_meta):
 
             visible_raw = own_visible(content, match.start(), own)
             page_meta = hub_meta.get(file_page) if file_page else None
-            condition_key = page_meta[2] if page_meta else tab_meta.get(tab_index, TAB_META_DEFAULT)[2]
+            page_condition = page_meta[2] if page_meta else tab_meta.get(tab_index, TAB_META_DEFAULT)[2]
+            own_condition = visibility_condition(visible_raw) if visible_raw else None
+            condition_key = page_condition or PAGE_CONDITIONS.get(filename)
             if visible_raw:
                 if filename == "WorkspacesTab.qml" and setting_key == "workspaceFollowFocus":
                     condition_key = "workspaceFollowFocusCapable"
                 else:
-                    condition_key = visibility_condition(visible_raw) or condition_key
+                    condition_key = own_condition or condition_key
             if filename in BAR_TAB_FILES and not condition_key:
                 if setting_key.startswith("frame"):
                     condition_key = "frameEnabled"
@@ -697,8 +711,12 @@ def find_settings_components(content, filename, wrappers, tab_meta, hub_meta):
                 condition_key = "dotEnabled"
             if component == "SettingsCard":
                 card_conditions.append((match.start(), block_end, condition_key if visible_raw else None))
-            elif not condition_key:
-                condition_key = next((cond for start, end, cond in card_conditions if start < match.start() < end), None)
+            elif not own_condition:
+                card_condition = next((cond for start, end, cond in card_conditions if start < match.start() < end), None)
+                if card_condition:
+                    condition_key = card_condition
+            if not own_condition and "!SettingsData.frameEnabled" in (visible_raw or ""):
+                condition_key = "islandUnframed" if condition_key == "islandEnabled" else "frameDisabled"
 
             category, parent_label, _ = page_meta if page_meta else tab_meta.get(tab_index, TAB_META_DEFAULT)
             page_phrase = PAGE_TAGS.get(file_page, "")

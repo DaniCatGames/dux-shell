@@ -94,7 +94,8 @@ var LOCAL_SPEC = {
     },
     popupTransparency: {
         def: 1.0,
-        coerce: Util.percentToUnit
+        coerce: Util.percentToUnit,
+        onChange: "regenFollowingTerminals"
     },
     floatingWindowSyncGlobal: {
         def: true
@@ -427,6 +428,18 @@ var LOCAL_SPEC = {
         def: -1,
         onChange: "updateCompositorLayout"
     },
+    umbrielLayoutGapsOverride: {
+        def: -1,
+        onChange: "updateCompositorLayout"
+    },
+    umbrielLayoutRadiusOverride: {
+        def: -1,
+        onChange: "updateCompositorLayout"
+    },
+    umbrielLayoutBorderSize: {
+        def: -1,
+        onChange: "updateCompositorLayout"
+    },
     focusFollowsMouse: {
         def: -1,
         onChange: "updateCompositorInput"
@@ -593,11 +606,6 @@ var LOCAL_SPEC = {
     windSpeedUnit: {
         def: "auto",
         coerce: oneOf(["auto", "kmh", "ms", "mph"])
-    },
-    temperatureUnit: {
-        def: "auto",
-        coerce: oneOf(["auto", "c", "f"]),
-        onChange: "syncUseFahrenheit"
     },
     qmlCacheEnabled: {
         def: true
@@ -1264,6 +1272,11 @@ var LOCAL_SPEC = {
             },
             mango: {
                 cursorHideTimeout: 0
+            },
+            umbriel: {
+                hideTimeoutMs: 0,
+                hideWhenTyping: false,
+                hideOnTouch: true
             }
         },
         onChange: "updateCompositorCursor"
@@ -1299,6 +1312,9 @@ var LOCAL_SPEC = {
     },
     notepadSlideoutSide: {
         def: "right"
+    },
+    notepadUseOverlayLayer: {
+        def: false
     },
     notepadDefaultMode: {
         def: "slideout"
@@ -1450,6 +1466,14 @@ var LOCAL_SPEC = {
         def: true
     },
     terminalsAlwaysDark: {
+        def: false,
+        onChange: "regenSystemThemes"
+    },
+    terminalOpacityEnabled: {
+        def: false,
+        onChange: "regenSystemThemes"
+    },
+    terminalOpacityOverride: {
         def: false,
         onChange: "regenSystemThemes"
     },
@@ -1946,7 +1970,7 @@ var LOCAL_SPEC = {
                 maximizeWidgetIcons: false,
                 maximizeWidgetText: false,
                 widgetPadding: 8,
-                batteryColorMode: "lowcharging",
+                batteryColorMode: "theme",
                 gothCornersEnabled: false,
                 gothCornerRadiusOverride: false,
                 gothCornerRadiusValue: 12,
@@ -2079,7 +2103,7 @@ var LOCAL_SPEC = {
         def: 16
     },
     frameRounding: {
-        def: 23
+        def: -1
     },
     frameScreenPreferences: {
         def: ["all"]
