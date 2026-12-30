@@ -236,7 +236,6 @@ var DEFAULTS = {
         trayIconSpacing: 0
     },
     battery: {
-        batteryDirection: "horizontal",
         batterySeparator: "gap",
         batteryDevices: [
             {
@@ -250,7 +249,7 @@ var DEFAULTS = {
         showBatteryTimeOnlyOnBattery: false,
         showBatteryPowerCharging: false,
         showBatteryPowerDischarging: false,
-        batteryStyle: "solid",
+        batteryStyle: "icon",
         scrollEnabled: true
     },
     controlCenterButton: {
@@ -364,6 +363,11 @@ function removedGlobals() {
         }
     }
     return out;
+}
+
+// Without a saved direction the icon stands upright and a meter runs along its bar or dock.
+function batteryDirection(style, verticalHost) {
+    return style === "icon" || verticalHost ? "vertical" : "horizontal";
 }
 
 function option(widgetType, data, key) {

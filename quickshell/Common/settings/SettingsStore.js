@@ -157,6 +157,16 @@ function migrateBatteryWidget(settings) {
     }
 }
 
+// Migration: can be removed after a few releases. v55: v50 moved every "theme" bar to "lowcharging", put them back.
+function migrateBatteryThemeColor(settings) {
+    if (!Array.isArray(settings.barConfigs))
+        return;
+    for (const bar of settings.barConfigs) {
+        if (bar && bar.batteryColorMode === "lowcharging")
+            bar.batteryColorMode = "theme";
+    }
+}
+
 function strengthFromWindowRadius(radius) {
     return Shape.strengthFromRadius((radius ?? Shape.corners.l) * Shape.corners.m / Shape.corners.l);
 }
@@ -922,6 +932,11 @@ function migrateToVersion(obj, targetVersion) {
     }
 
     if (currentVersion < 55 && targetVersion >= 55) {
+        migrateBatteryThemeColor(settings);
+        settings.configVersion = 55;
+    }
+
+    if (currentVersion < 56 && targetVersion >= 56) {
         moveWeekNumbers(settings);
 
         if (settings.temperatureUnit === undefined)
@@ -946,7 +961,7 @@ function migrateToVersion(obj, targetVersion) {
                 })
             });
         }
-        settings.configVersion = 55;
+        settings.configVersion = 56;
     }
 
     return settings;
@@ -972,7 +987,7 @@ function moveWeekNumbers(settings) {
     delete settings.showWeekNumber;
 }
 
-// Versionless files skip the migrations, so the keys v55 replaced are converted on every load, only where present.
+// Versionless files skip the migrations, so the keys v56 replaced are converted on every load, only where present.
 function adoptLegacyKeys(settings) {
     const versionless = settings.configVersion === undefined;
     const imperial = versionless && settings.useFahrenheit === true && settings.temperatureUnit === undefined;

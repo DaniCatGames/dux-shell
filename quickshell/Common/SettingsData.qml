@@ -28,7 +28,7 @@ Singleton {
     id: root
     readonly property var log: Log.scoped("SettingsData")
 
-    readonly property int settingsConfigVersion: 55
+    readonly property int settingsConfigVersion: 56
     property var _pendingRefreshModesMigration: null
 
     enum Position {
@@ -1867,6 +1867,11 @@ Singleton {
         return "'" + String(arg).replace(/'/g, "'\\''") + "'";
     }
 
+    // Theme names land in line-based files, where a line break would start another entry.
+    function _singleLine(name) {
+        return String(name ?? "").replace(/[\r\n]+/g, " ");
+    }
+
     // Hand back the theme DMS replaced, unless something else changed it since.
     function restoreIconTheme() {
         const current = GSettings.getCmd("org.gnome.desktop.interface", "icon-theme");
@@ -2011,6 +2016,7 @@ Singleton {
     function _writeGtkIconTheme(gtkThemeName) {
         if (gtkThemeName === "System Default" || gtkThemeName === "")
             return;
+        gtkThemeName = _singleLine(gtkThemeName);
         SessionData.lastAppliedIconTheme = gtkThemeName;
         SessionData.saveSettings();
         // The core is the one GSettings writer when it runs, so it can tell its echoes from outside changes.
@@ -2045,7 +2051,7 @@ Singleton {
 
     function updateQtIconTheme(restored) {
         const resolved = restored || resolveAppliedIconTheme();
-        const qtThemeName = (resolved === "System Default") ? "" : resolved;
+        const qtThemeName = (resolved === "System Default") ? "" : _singleLine(resolved);
         if (!qtThemeName)
             return;
         const home = _homeUrl.replace("file://", "").replace(/'/g, "'\\''");
@@ -2055,12 +2061,13 @@ Singleton {
         update_qt_icon_theme() {
         local config_file="$1"
         local theme_name="$2"
+        local sed_name="$(printf '%s' "$theme_name" | sed 's/[\\\\/&]/\\\\&/g')"
         if [ -f "$config_file" ]; then
         if grep -q "^\\[Appearance\\]" "$config_file"; then
         if grep -q "^icon_theme=" "$config_file"; then
-        sed -i "s/^icon_theme=.*/icon_theme=$theme_name/" "$config_file"
+        sed -i "s/^icon_theme=.*/icon_theme=$sed_name/" "$config_file"
         else
-        sed -i "/^\\[Appearance\\]/a icon_theme=$theme_name" "$config_file"
+        sed -i "/^\\[Appearance\\]/a icon_theme=$sed_name" "$config_file"
         fi
         else
         printf "\\n[Appearance]\\nicon_theme=%s\\n" "$theme_name" >> "$config_file"
@@ -2073,7 +2080,7 @@ Singleton {
         update_qt_icon_theme ${_configDir}/qt6ct/qt6ct.conf '${qtThemeNameEscaped}'
         for kwrite in kwriteconfig6 kwriteconfig5; do
         command -v "$kwrite" >/dev/null 2>&1 || continue
-        "$kwrite" --file ${_configDir}/kdeglobals --group Icons --key Theme '${qtThemeNameEscaped}'
+        "$kwrite" --file ${_configDir}/kdeglobals --group Icons --key Theme -- '${qtThemeNameEscaped}'
         break
         done`;
 
@@ -3066,6 +3073,10 @@ Singleton {
         return WidgetDefaults.option(widgetType, data, key);
     }
 
+    function defaultBatteryDirection(style, verticalHost) {
+        return WidgetDefaults.batteryDirection(style, verticalHost);
+    }
+
     function widgetDefaults(widgetType) {
         return WidgetDefaults.DEFAULTS[widgetType] ?? {};
     }
@@ -3846,17 +3857,17 @@ Singleton {
     function updateXResources() {
         const homeDir = Paths.strip(StandardPaths.writableLocation(StandardPaths.HomeLocation));
         const xresourcesPath = homeDir + "/.Xresources";
-        const themeName = cursorSettings.theme === "System Default" ? systemDefaultCursorTheme : cursorSettings.theme;
-        const size = cursorSettings.size || 24;
+        const themeName = _singleLine(cursorSettings.theme === "System Default" ? systemDefaultCursorTheme : cursorSettings.theme);
+        const size = Number(cursorSettings.size) || 24;
 
         if (!themeName)
             return;
 
         const script = `
-            xresources_file="${xresourcesPath}"
+            xresources_file="$1"
             [ -f "$xresources_file" ] && [ ! -w "$xresources_file" ] && exit 0
-            theme_name="${themeName}"
-            cursor_size="${size}"
+            theme_name="$2"
+            cursor_size="$3"
 
             current_theme=""
             current_size=""
@@ -3879,20 +3890,20 @@ Singleton {
                 touch "$temp_file"
             fi
 
-            echo "Xcursor.theme: $theme_name" >> "$temp_file"
+            printf 'Xcursor.theme: %s\\n' "$theme_name" >> "$temp_file"
             echo "Xcursor.size: $cursor_size" >> "$temp_file"
             mv "$temp_file" "$xresources_file"
             xrdb -merge "$xresources_file" 2>/dev/null || true
         `;
 
-        Quickshell.execDetached(["sh", "-c", script]);
+        Quickshell.execDetached(["sh", "-c", script, "sh", xresourcesPath, themeName, String(size)]);
     }
 
     // XWayland GTK apps read the cursor from settings.ini, so a pick only reaches them through the GTK files.
     function updateGtkCursor() {
         const homeDir = Paths.strip(StandardPaths.writableLocation(StandardPaths.HomeLocation));
-        const themeName = cursorSettings.theme === "System Default" ? systemDefaultCursorTheme : cursorSettings.theme;
-        const size = cursorSettings.size || 24;
+        const themeName = _singleLine(cursorSettings.theme === "System Default" ? systemDefaultCursorTheme : cursorSettings.theme);
+        const size = Number(cursorSettings.size) || 24;
 
         if (!themeName)
             return;
@@ -3903,10 +3914,11 @@ Singleton {
     // settings.ini gains the entries; ~/.gtkrc-2.0 and xsettingsd change only where they already set a cursor.
     function _gtkCursorScript() {
         return `theme="$1"; size="$2"; config_dir="$3"; home_dir="$4"
+        quoted_theme=$(printf '%s' "$theme" | sed 's/[\\\\"]/\\\\&/g')
 
         replace_line() {
             file="$1"; pattern="$2"; line="$3"
-            awk -v p="$pattern" -v l="$line" '$0 ~ p { if (!done) print l; done = 1; next } { print }' "$file" > "$file.dms-tmp.$$" && cat "$file.dms-tmp.$$" > "$file"
+            line="$line" awk -v p="$pattern" '$0 ~ p { if (!done) print ENVIRON["line"]; done = 1; next } { print }' "$file" > "$file.dms-tmp.$$" && cat "$file.dms-tmp.$$" > "$file"
             rm -f "$file.dms-tmp.$$"
         }
 
@@ -3942,13 +3954,13 @@ Singleton {
 
         gtkrc="$home_dir/.gtkrc-2.0"
         if [ -f "$gtkrc" ] && [ -w "$gtkrc" ]; then
-            grep -q '^[[:space:]]*gtk-cursor-theme-name' "$gtkrc" && replace_line "$gtkrc" '^[[:space:]]*gtk-cursor-theme-name' "gtk-cursor-theme-name=\\"$theme\\""
+            grep -q '^[[:space:]]*gtk-cursor-theme-name' "$gtkrc" && replace_line "$gtkrc" '^[[:space:]]*gtk-cursor-theme-name' "gtk-cursor-theme-name=\\"$quoted_theme\\""
             grep -q '^[[:space:]]*gtk-cursor-theme-size' "$gtkrc" && replace_line "$gtkrc" '^[[:space:]]*gtk-cursor-theme-size' "gtk-cursor-theme-size=$size"
         fi
 
         xsettings="$config_dir/xsettingsd/xsettingsd.conf"
         if [ -f "$xsettings" ] && [ -w "$xsettings" ] && grep -q '^[[:space:]]*Gtk/CursorTheme' "$xsettings"; then
-            grep -q '^[[:space:]]*Gtk/CursorThemeName' "$xsettings" && replace_line "$xsettings" '^[[:space:]]*Gtk/CursorThemeName' "Gtk/CursorThemeName \\"$theme\\""
+            grep -q '^[[:space:]]*Gtk/CursorThemeName' "$xsettings" && replace_line "$xsettings" '^[[:space:]]*Gtk/CursorThemeName' "Gtk/CursorThemeName \\"$quoted_theme\\""
             grep -q '^[[:space:]]*Gtk/CursorThemeSize' "$xsettings" && replace_line "$xsettings" '^[[:space:]]*Gtk/CursorThemeSize' "Gtk/CursorThemeSize $size"
             pkill -HUP -x xsettingsd 2>/dev/null
         fi
