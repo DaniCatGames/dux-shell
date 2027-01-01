@@ -1,17 +1,13 @@
 package dmenuipc
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"time"
 
-	"github.com/duxlabs-dev/dux-shell/core/internal/utils"
+	"github.com/duxlabs-dev/dux-shell/core/internal/shellsocket"
 )
 
 type Range struct {
@@ -98,56 +94,20 @@ type envelope struct {
 }
 
 type Session struct {
-	listener *net.UnixListener
-	path     string
+	*shellsocket.Listener
 }
 
 func Listen() (*Session, error) {
-	dir := filepath.Join(utils.RuntimeDir(), "dms")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("create dmenu socket dir: %w", err)
-	}
-
-	token := make([]byte, 8)
-	if _, err := rand.Read(token); err != nil {
-		return nil, fmt.Errorf("generate dmenu socket token: %w", err)
-	}
-	path := filepath.Join(dir, fmt.Sprintf("dmenu-%d-%s.sock", os.Getpid(), hex.EncodeToString(token)))
-
-	addr, err := net.ResolveUnixAddr("unix", path)
+	listener, err := shellsocket.Listen("dmenu")
 	if err != nil {
-		return nil, fmt.Errorf("resolve dmenu socket address: %w", err)
+		return nil, err
 	}
-	listener, err := net.ListenUnix("unix", addr)
-	if err != nil {
-		return nil, fmt.Errorf("listen on dmenu socket: %w", err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		listener.Close()
-		os.Remove(path)
-		return nil, fmt.Errorf("chmod dmenu socket: %w", err)
-	}
-
-	return &Session{listener: listener, path: path}, nil
-}
-
-func (s *Session) Path() string { return s.path }
-
-func (s *Session) Close() {
-	s.listener.Close()
-	os.Remove(s.path)
+	return &Session{Listener: listener}, nil
 }
 
 func (s *Session) Accept(timeout time.Duration) (*Conn, error) {
-	if err := s.listener.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return nil, err
-	}
-	conn, err := s.listener.AcceptUnix()
+	conn, err := s.Listener.Accept(timeout)
 	if err != nil {
-		return nil, err
-	}
-	if err := conn.SetDeadline(time.Time{}); err != nil {
-		conn.Close()
 		return nil, err
 	}
 	return &Conn{conn: conn, dec: json.NewDecoder(conn)}, nil
