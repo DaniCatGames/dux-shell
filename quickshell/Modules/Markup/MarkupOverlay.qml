@@ -9,6 +9,7 @@ import qs.DCommon.Widgets
 
 // Print-screen capture: freezes every output, select a region on one, annotate it in place.
 // Given an image, it annotates that on the focused output instead.
+// With regionOnly it just picks a region, over the live desktop and without the tools.
 Scope {
     id: root
 
@@ -17,6 +18,7 @@ Scope {
     property string imageScreen: ""
     property bool open: false
     readonly property string image: options?.image ?? ""
+    readonly property bool regionOnly: options?.regionOnly ?? false
     readonly property bool imageScreenLost: image !== "" && !Quickshell.screens.some(s => s.name === imageScreen)
     property var owner: null
     readonly property bool editingText: owner?.layer?.editingText ?? false
@@ -25,6 +27,7 @@ Scope {
     property bool grabbing: false
 
     signal dismissed
+    signal regionPicked(string screenName, rect region)
 
     onImageScreenLostChanged: {
         if (imageScreenLost)
@@ -68,6 +71,10 @@ Scope {
     function finish(mode) {
         if (exporting || !owner?.layer.crop)
             return;
+        if (regionOnly) {
+            regionPicked(owner.screen.name, owner.layer.crop);
+            return;
+        }
         // Uncompressed: Qt's PNG encoder blocks the UI for most of a second on a 4K region.
         const scratch = Quickshell.env("XDG_RUNTIME_DIR") + "/dms-markup-" + Quickshell.processId + ".ppm";
         exporting = true;
@@ -115,7 +122,7 @@ Scope {
             readonly property alias layer: layer
             readonly property bool isOwner: root.owner === win
             readonly property var selection: pendingSelection ?? (isOwner ? layer.crop : null)
-            readonly property bool ready: root.image ? photo.status === Image.Ready : shot.hasContent
+            readonly property bool ready: root.regionOnly || (root.image ? photo.status === Image.Ready : shot.hasContent)
             property var pendingSelection: null
             // Shown at native size when that leaves room for the toolbar, scaled down otherwise.
             readonly property rect fittedRect: {
@@ -199,11 +206,12 @@ Scope {
             }
             Shortcut {
                 sequences: [StandardKey.Copy]
-                enabled: !root.editingText
+                enabled: !root.editingText && !root.regionOnly
                 onActivated: root.finish("copy")
             }
             Shortcut {
                 sequences: [StandardKey.Save]
+                enabled: !root.regionOnly
                 onActivated: root.finish("save")
             }
             Shortcut {
@@ -247,7 +255,7 @@ Scope {
                         id: shot
 
                         anchors.fill: parent
-                        captureSource: root.image ? null : win.screen
+                        captureSource: root.image || root.regionOnly ? null : win.screen
                         live: false
                         paintCursor: root.options?.cursor ?? false
                     }
@@ -282,7 +290,7 @@ Scope {
 
                         anchors.fill: parent
                         acceptedButtons: Qt.LeftButton | Qt.BackButton | Qt.ForwardButton
-                        enabled: !root.image && win.ready && layer.crop === null
+                        enabled: !root.image && win.ready && (layer.crop === null || root.regionOnly)
                         cursorShape: Qt.CrossCursor
 
                         onPressed: mouse => {
@@ -322,7 +330,7 @@ Scope {
                         id: layer
 
                         anchors.fill: parent
-                        enabled: win.isOwner && layer.crop !== null && win.pendingSelection === null
+                        enabled: !root.regionOnly && win.isOwner && layer.crop !== null && win.pendingSelection === null
                         drawArea: layer.crop
                         source: root.image ? photoLayer : shot
                         exportScale: win.photoRect.width > 0 ? photo.implicitWidth / (pixelRatio * win.photoRect.width) : 1
@@ -557,10 +565,12 @@ Scope {
                     spacing: Theme.spacingXS
 
                     MarkupToolbar {
+                        visible: !root.regionOnly
                         target: layer
                     }
 
                     DActionButton {
+                        visible: !root.regionOnly
                         iconName: "content_copy"
                         iconSize: Theme.chipIconSize
                         iconColor: Theme.surfaceText
@@ -569,6 +579,7 @@ Scope {
                     }
 
                     DActionButton {
+                        visible: !root.regionOnly
                         iconName: "save"
                         iconSize: Theme.chipIconSize
                         iconColor: Theme.surfaceText
@@ -580,7 +591,7 @@ Scope {
                         iconName: "check"
                         iconSize: Theme.chipIconSize
                         iconColor: Theme.primary
-                        tooltipText: I18n.tr("Finish", "screenshot draw, captures the selection")
+                        tooltipText: root.regionOnly ? I18n.tr("Allow") : I18n.tr("Finish", "screenshot draw, captures the selection")
                         onClicked: root.finish("confirm")
                     }
                 }
@@ -610,7 +621,7 @@ Scope {
                     iconName: "close"
                     iconSize: Theme.chipIconSize
                     iconColor: Theme.error
-                    tooltipText: I18n.tr("Cancel", "screenshot draw, closes without capturing")
+                    tooltipText: root.regionOnly ? I18n.tr("Back") : I18n.tr("Cancel", "screenshot draw, closes without capturing")
                     onClicked: root.dismiss()
                 }
             }
