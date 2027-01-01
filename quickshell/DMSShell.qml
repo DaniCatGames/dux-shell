@@ -964,6 +964,13 @@ Item {
     }
 
     LazyLoader {
+        id: sharePickerModalLoader
+
+        active: false
+        source: "Modals/SharePickerModal.qml"
+    }
+
+    LazyLoader {
         id: globalShortcutsModalLoader
 
         active: false
@@ -1301,6 +1308,7 @@ Item {
         dankBarRepeater: root.core?.dankBarRepeater ?? null
         hyprlandOverviewLoader: root.core?.hyprlandOverviewLoader ?? null
         workspaceRenameModalLoaderRef: workspaceRenameModalLoader
+        sharePickerModalLoaderRef: sharePickerModalLoader
         windowRuleModalLoaderRef: windowRuleModalLoader
         markupOverlayLoaderRef: markupOverlayLoader
         annotateOverlayLoaderRef: annotateOverlayLoader

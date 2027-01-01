@@ -717,5 +717,6 @@ func getCommonCommands() []*cobra.Command {
 		switchCmd,
 		migrateCmd,
 		dmenuCmd,
+		portalScreencastCmd,
 	}...)
 }

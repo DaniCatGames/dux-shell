@@ -21,6 +21,7 @@ Item {
     required property var dankBarRepeater
     required property var hyprlandOverviewLoader
     required property var workspaceRenameModalLoaderRef
+    required property var sharePickerModalLoaderRef
     required property var windowRuleModalLoaderRef
     required property var markupOverlayLoaderRef
     required property var annotateOverlayLoaderRef
@@ -1970,6 +1971,18 @@ Item {
         }
 
         target: "workspace-rename"
+    }
+
+    IpcHandler {
+        function screencast(socketPath: string): string {
+            root.sharePickerModalLoaderRef.active = true;
+            const picker = root.sharePickerModalLoaderRef.item;
+            if (!picker)
+                return "SHARE_PICKER_NOT_FOUND";
+            return picker.begin(socketPath) ? "SHARE_PICKER_OPENED" : "SHARE_PICKER_BUSY";
+        }
+
+        target: "portal"
     }
 
     IpcHandler {

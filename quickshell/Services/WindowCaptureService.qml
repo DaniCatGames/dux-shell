@@ -14,6 +14,12 @@ Singleton {
     readonly property bool capturesExtToplevels: Screencopy.canCaptureExtToplevels
     readonly property bool available: capturesToplevels || capturesExtToplevels
 
+    function captureSourceForIdentifier(identifier) {
+        if (!capturesExtToplevels || !identifier)
+            return null;
+        return WindowModel.extToplevelFor(ExtToplevelList.toplevels.values, [], null, identifier);
+    }
+
     function captureSource(window) {
         if (!window)
             return null;
