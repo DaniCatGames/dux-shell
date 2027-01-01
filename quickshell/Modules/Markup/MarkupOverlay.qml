@@ -72,6 +72,8 @@ Scope {
         if (exporting || !owner?.layer.crop)
             return;
         if (regionOnly) {
+            if (owner.pendingSelection)
+                return;
             regionPicked(owner.screen.name, owner.layer.crop);
             return;
         }
@@ -315,6 +317,8 @@ Scope {
                                 return;
                             win.pendingSelection = layer.normalizedRect(start, Qt.point(mouse.x, mouse.y));
                         }
+
+                        onCanceled: win.pendingSelection = null
 
                         onReleased: mouse => {
                             if (mouse.button !== Qt.LeftButton)

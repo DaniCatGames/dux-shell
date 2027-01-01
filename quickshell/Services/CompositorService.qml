@@ -169,6 +169,7 @@ Singleton {
         }
     }
     readonly property bool supportsWindowCapture: isNiri || isHyprland || isMango || isUmbriel
+    readonly property bool supportsSharePicker: isUmbriel
     readonly property bool supportsScratchpads: isNiri || isHyprland || isUmbriel
     readonly property bool supportsSmartDock: isNiri || isHyprland || isMango
     readonly property bool supportsNativeOverview: isNiri || isUmbriel

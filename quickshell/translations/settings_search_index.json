@@ -13308,6 +13308,24 @@
     ]
   },
   {
+    "section": "screenSharing",
+    "label": "Screen sharing",
+    "tabIndex": 37,
+    "category": "System & integrations",
+    "keywords": [
+      "picker",
+      "portal",
+      "screencast",
+      "share",
+      "sharing"
+    ],
+    "icon": "screen_share",
+    "conditionKey": "screenSharing",
+    "context": [
+      "screen"
+    ]
+  },
+  {
     "section": "showConfigReloadToast",
     "label": "Show \"config reloaded\" toast",
     "tabIndex": 37,
@@ -13660,6 +13678,25 @@
       "fullscreen",
       "niri",
       "transparency"
+    ]
+  },
+  {
+    "section": "sharePicker",
+    "label": "Use the DMS screen-share picker",
+    "tabIndex": 37,
+    "category": "System & integrations",
+    "keywords": [
+      "chooser",
+      "picker",
+      "portal",
+      "screencast",
+      "share",
+      "sharing"
+    ],
+    "conditionKey": "screenSharing",
+    "card": "Screen sharing",
+    "context": [
+      "screen"
     ]
   },
   {

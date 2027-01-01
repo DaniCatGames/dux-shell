@@ -15,6 +15,9 @@ Item {
     LayoutMirroring.childrenInherit: true
 
     property string xrayConflictSource: ""
+    property var sharePicker: null
+    property bool sharePickerBusy: false
+    property string sharePickerQueued: ""
     readonly property string umbrielLayoutMode: UmbrielService.options.setting("layout.mode") ?? ""
     readonly property string umbrielLockedText: I18n.tr("Set in your %1", "description of a disabled setting, %1 is the config file that already sets it").arg("config.toml")
 
@@ -103,6 +106,8 @@ Item {
     }
 
     onVisibleChanged: {
+        if (visible)
+            runSharePicker();
         if (!CompositorService.isUmbriel)
             return;
         UmbrielService.optionsWanted = visible;
@@ -111,6 +116,34 @@ Item {
     }
 
     Component.onDestruction: UmbrielService.optionsWanted = false
+
+    function runSharePicker(action = "") {
+        if (!CompositorService.supportsSharePicker)
+            return;
+        // One at a time: a slow status query must not overwrite or swallow the result of a change.
+        if (sharePickerBusy) {
+            sharePickerQueued = action || sharePickerQueued;
+            return;
+        }
+        sharePickerBusy = true;
+        const command = [Proc.dmsBin, "config", "share-picker", CompositorService.compositor];
+        if (action)
+            command.push(action);
+        Proc.runCommand("share-picker", command, (output, exitCode) => {
+            sharePickerBusy = false;
+            const queued = sharePickerQueued;
+            sharePickerQueued = "";
+            if (queued)
+                runSharePicker(queued);
+            try {
+                sharePicker = JSON.parse(output.trim());
+                return;
+            } catch (e) {}
+            log.warn("share-picker", action, "failed with exit code", exitCode);
+            if (action)
+                ToastService.showError(I18n.tr("Could not update %1", "setup failed toast title, %1 is a dms config file").arg(sharePicker.config));
+        }, undefined, undefined, root);
+    }
 
     function checkXrayConflicts() {
         if (!CompositorService.isNiri)
@@ -132,6 +165,7 @@ awk '$1 == "xray" { print FILENAME ":" FNR; exit }' $files 2>/dev/null`;
     Component.onCompleted: {
         UmbrielService.optionsWanted = visible && CompositorService.isUmbriel;
         checkXrayConflicts();
+        runSharePicker();
     }
 
     SettingsPage {
@@ -140,6 +174,26 @@ awk '$1 == "xray" { print FILENAME ":" FNR; exit }' $files 2>/dev/null`;
         IncludeSetupBanner {
             include: layoutInclude
             visibleCondition: layoutInclude.compositorSupported
+        }
+
+        SettingsDeferred {
+            when: CompositorService.supportsSharePicker && root.sharePicker?.available === true // search: CompositorService.supportsSharePicker
+
+            SettingsCard {
+                width: parent.width
+                tags: ["screen", "share", "sharing", "screencast", "portal", "picker"]
+                title: I18n.tr("Screen sharing")
+                settingKey: "screenSharing"
+                iconName: "screen_share"
+
+                SettingsToggleRow {
+                    tags: ["screen", "share", "sharing", "screencast", "portal", "picker", "chooser"]
+                    settingKey: "sharePicker"
+                    text: I18n.tr("Use the DMS screen-share picker", "Portal settings toggle, DMS shows the dialog for choosing what to share")
+                    checked: root.sharePicker?.enabled === true
+                    onToggled: checked => root.runSharePicker(checked ? "enable" : "disable")
+                }
+            }
         }
 
         StyledRect {

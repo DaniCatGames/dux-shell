@@ -247,6 +247,7 @@ QtObject {
     function radiusStrength() { return SettingsData.radiusMode !== "fixed"; }
     function recentApps() { return SettingsData.launcherHistoryEnabled; }
     function screenCornerRadius() { return SettingsData.screenCornersEnabled; }
+    function screenSharing() { return CompositorService.supportsSharePicker; }
     function screenshotQuality() { return SettingsData.screenshotFormat === "jpg"; }
     function screenshotShortcuts() { return KeybindsService.available; }
     function sectionDividerOpacity() { return SettingsData.interfaceStyle === "classic"; }

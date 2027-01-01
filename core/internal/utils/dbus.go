@@ -1,6 +1,8 @@
 package utils
 
 import (
+	"fmt"
+	"os"
 	"slices"
 
 	"github.com/godbus/dbus/v5"
@@ -48,4 +50,34 @@ func IsDBusServiceActivatable(busName string) bool {
 		return false
 	}
 	return slices.Contains(activatable, busName)
+}
+
+func IsSessionDBusServiceActivatable(busName string) bool {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return false
+	}
+	defer conn.Close()
+
+	var activatable []string
+	if err := conn.BusObject().Call("org.freedesktop.DBus.ListActivatableNames", 0).Store(&activatable); err != nil {
+		return false
+	}
+	return slices.Contains(activatable, busName)
+}
+
+// SessionDBusServiceExecutable returns "" when the service is not running.
+func SessionDBusServiceExecutable(busName string) string {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+
+	var pid uint32
+	if err := conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixProcessID", 0, busName).Store(&pid); err != nil {
+		return ""
+	}
+	path, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	return path
 }

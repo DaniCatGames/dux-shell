@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/duxlabs-dev/dux-shell/core/internal/log"
 	"github.com/duxlabs-dev/dux-shell/core/internal/qsipc"
 	"github.com/duxlabs-dev/dux-shell/core/internal/shellsocket"
+	"github.com/duxlabs-dev/dux-shell/core/internal/utils"
 	"github.com/spf13/cobra"
 )
 
@@ -44,11 +46,7 @@ var portalScreencastCmd = &cobra.Command{
 	Long: `Read a share request from stdin, show the DMS share picker,
 and print the chosen sources to stdout.
 
-To use it, set this in ~/.config/xdg-desktop-portal-umbriel/config.toml:
-
-  [screencast]
-  chooser_cmd = "dms portal-screencast"
-
+To use it, run "dms config share-picker <compositor> enable"
 If the shell cannot show the picker, the one shipped with the portal is used.`,
 	Args: cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
@@ -57,7 +55,7 @@ If the shell cannot show the picker, the one shipped with the portal is used.`,
 }
 
 func init() {
-	portalScreencastCmd.Flags().StringVar(&portalFallback, "fallback", "", "Picker to run when the shell is unavailable (default: the portal's own)")
+	portalScreencastCmd.Flags().StringVar(&portalFallback, "fallback", "", "Shell command of the picker to run when the shell is unavailable (default: the portal's own)")
 }
 
 func runPortalScreencast() int {
@@ -81,7 +79,7 @@ func runPortalScreencast() int {
 	case ctx.Err() != nil:
 		return 1
 	case errors.Is(err, errPickerUnavailable):
-		log.Warnf("%v, using the stock picker", err)
+		log.Warnf("%v, using the fallback picker", err)
 		return runStockSharePicker(ctx, input)
 	case err != nil:
 		log.Errorf("Share picker closed without an answer: %v", err)
@@ -134,25 +132,40 @@ func askSharePicker(ctx context.Context, request json.RawMessage, open func(sock
 	return reply, nil
 }
 
-func runStockSharePicker(ctx context.Context, input []byte) int {
-	path := portalFallback
-	for _, candidate := range stockSharePickers {
-		if path != "" {
-			break
-		}
-		path, _ = exec.LookPath(candidate)
+func fallbackSharePicker(ctx context.Context) *exec.Cmd {
+	if portalFallback != "" {
+		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", portalFallback)
+		// Killing only the shell would leave the picker it started on screen.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		return cmd
 	}
-	if path == "" {
+
+	candidates := stockSharePickers
+	// The portal installs its picker next to itself, which finds it on Nix.
+	if portal := utils.SessionDBusServiceExecutable(umbrielPortalBus); portal != "" {
+		candidates = append([]string{filepath.Join(filepath.Dir(portal), "umbriel-share-picker")}, candidates...)
+	}
+	for _, candidate := range candidates {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return exec.CommandContext(ctx, path)
+		}
+	}
+	return nil
+}
+
+func runStockSharePicker(ctx context.Context, input []byte) int {
+	cmd := fallbackSharePicker(ctx)
+	if cmd == nil {
 		log.Error("No stock share picker found, set one with --fallback")
 		return 1
 	}
 
-	cmd := exec.CommandContext(ctx, path)
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		log.Errorf("Stock share picker failed: %v", err)
+		log.Errorf("Fallback share picker failed: %v", err)
 		return 1
 	}
 	return 0
